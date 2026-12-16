@@ -7,9 +7,12 @@ import requests
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
+API_VERSION = '1.2'
+
 LOGIN_URL = 'https://apifo88daigia.tele68.com/api'
 AUTH_LOGIN_URL = 'https://wlb.tele68.com/v1/lobby/auth/login?cp=R&cl=R&pf=ios&at='
 VIPPOINT_URL = 'https://wlb.tele68.com/v1/lobby/vippoint'
+# Bảng mốc VIP chuẩn của game (1-based: VIP 1 -> VIP 9)
 DEFAULT_RANKS = [0, 10, 50, 100, 500, 1000, 5000, 15000, 50000]
 
 COMMON_HEADERS = {
@@ -47,6 +50,124 @@ def decode_session_key(session_key: str) -> dict:
     except Exception:
         return {}
 
+
+# ---------------- VIP LOGIC (chuẩn 1-based) ----------------
+
+def normalize_ranks(raw_ranks, fallback_ranks=None) -> list:
+    """Chỉ chấp nhận mảng mốc VIP bắt đầu bằng 0 và tăng dần."""
+    for cand in (raw_ranks, fallback_ranks, DEFAULT_RANKS):
+        if not isinstance(cand, (list, tuple)) or len(cand) < 2:
+            continue
+        try:
+            vals = [float(x) for x in cand]
+        except (TypeError, ValueError):
+            continue
+        if vals[0] == 0 and all(vals[i] <= vals[i + 1] for i in range(len(vals) - 1)):
+            return vals
+    return [float(x) for x in DEFAULT_RANKS]
+
+
+def derive_level_from_point(point: float, ranks: list) -> int:
+    """VIP 1 = ranks[0], VIP 2 = ranks[1], ... (đúng quy tắc game)."""
+    level = 1
+    for i, r in enumerate(ranks):
+        if point >= r:
+            level = i + 1
+        else:
+            break
+    return max(1, min(level, len(ranks)))
+
+
+def compute_vip_progress(point: float, cur_level: int, ranks: list):
+    max_level = len(ranks)
+    cur_level = max(1, min(int(cur_level), max_level))
+
+    if cur_level < max_level:
+        current_floor = ranks[cur_level - 1]   # mốc của VIP hiện tại
+        next_target = ranks[cur_level]         # mốc của VIP kế tiếp
+        next_level = cur_level + 1
+        points_needed = max(0.0, next_target - point)
+        span = max(1.0, next_target - current_floor)
+        progress_pct = min(100.0, max(0.0, ((point - current_floor) / span) * 100.0))
+    else:
+        current_floor = ranks[max_level - 1]
+        next_target = ranks[max_level - 1]
+        next_level = cur_level
+        points_needed = 0.0
+        progress_pct = 100.0
+
+    return cur_level, next_level, current_floor, next_target, points_needed, progress_pct
+
+
+def fetch_vippoint(access_token: str, jwt_token: str, fallback_level: int = 0, fallback_ranks: list = None) -> dict:
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {
+        **COMMON_HEADERS,
+        'Host': 'wlb.tele68.com',
+        'Authorization': f'Bearer {jwt_token}',
+    }
+
+    resp = requests.get(VIPPOINT_URL, params=params, headers=headers, timeout=15)
+    resp.raise_for_status()
+    vip_json = resp.json()
+
+    ranks = normalize_ranks(vip_json.get('ranks'), fallback_ranks)
+    point = float(vip_json.get('point', 0) or 0)
+    point_exchangeable = float(vip_json.get('pointExchangeable', 0) or 0)
+
+    raw_level = vip_json.get('level')
+    cur_level = int(raw_level) if raw_level is not None else int(fallback_level or 1)
+
+    # Suy ra cấp VIP trực tiếp từ điểm tích luỹ (luôn khớp bảng mốc game)
+    if point > 0:
+        cur_level = derive_level_from_point(point, ranks)
+
+    cur_level, next_level, current_floor, next_target, points_needed, progress_pct = compute_vip_progress(
+        point, cur_level, ranks
+    )
+
+    return {
+        'level': cur_level,
+        'nextLevel': next_level,
+        'currentFloor': current_floor,
+        'nextTarget': next_target,
+        'point': point,
+        'pointExchangeable': point_exchangeable,
+        'pointsNeeded': round(points_needed, 5),
+        'progressPercent': round(progress_pct, 2),
+        'ranks': ranks,
+        'bonusAmount': vip_json.get('bonusAmount', []),
+        'exchangeRatio': vip_json.get('exchangeRatio', []),
+        'bonusClaimed': vip_json.get('bonusClaimed', []),
+    }
+
+
+def build_fallback_vip(level: int, ranks: list, point: float = 0.0) -> dict:
+    ranks = normalize_ranks(ranks)
+    point = float(point or 0)
+    cur_level = int(level or 1)
+    if point > 0:
+        cur_level = derive_level_from_point(point, ranks)
+    cur_level, next_level, current_floor, next_target, points_needed, progress_pct = compute_vip_progress(
+        point, cur_level, ranks
+    )
+    return {
+        'level': cur_level,
+        'nextLevel': next_level,
+        'currentFloor': current_floor,
+        'nextTarget': next_target,
+        'point': point,
+        'pointExchangeable': 0.0,
+        'pointsNeeded': round(points_needed, 5),
+        'progressPercent': round(progress_pct, 2),
+        'ranks': ranks,
+        'bonusAmount': [],
+        'exchangeRatio': [],
+        'bonusClaimed': [],
+    }
+
+
+# ---------------- LOGIN / JWT ----------------
 
 def perform_login(username: str, password: str) -> dict:
     pw_md5 = ensure_md5(password)
@@ -122,95 +243,23 @@ def fetch_jwt_token(nickname: str, access_token: str) -> dict:
             'raw': data,
         }
 
-    return {
-        'success': True,
-        'jwtToken': jwt_token,
-        'raw': data,
-    }
+    return {'success': True, 'jwtToken': jwt_token, 'raw': data}
 
 
-def fetch_vippoint(access_token: str, jwt_token: str, fallback_level: int = 0, fallback_ranks: list = None) -> dict:
-    params = {
-        'cp': 'R',
-        'cl': 'R',
-        'pf': 'ios',
-        'at': access_token,
-    }
-    headers = {
-        **COMMON_HEADERS,
-        'Host': 'wlb.tele68.com',
-        'Authorization': f'Bearer {jwt_token}',
-    }
-
-    resp = requests.get(VIPPOINT_URL, params=params, headers=headers, timeout=15)
-    resp.raise_for_status()
-    vip_json = resp.json()
-
-    ranks_raw = vip_json.get('ranks') or fallback_ranks or DEFAULT_RANKS
-    ranks = [float(r) for r in ranks_raw]
-
-    point = float(vip_json.get('point', 0))
-    point_exchangeable = float(vip_json.get('pointExchangeable', 0))
-
-    raw_level = vip_json.get('level')
-    cur_level = int(raw_level) if raw_level is not None else int(fallback_level or 1)
-    if cur_level < 1:
-        cur_level = int(fallback_level or 1)
-    if cur_level < 1:
-        cur_level = 1
-
-    # Đồng bộ cấp VIP theo bảng ranks từ điểm tích lũy (1-based: VIP 1 -> VIP 9)
-    if point > 0 and ranks:
-        derived_level = 1
-        for i, r in enumerate(ranks):
-            if point >= r:
-                derived_level = i + 1
-            else:
-                break
-        cur_level = derived_level
-
-    cur_level = max(1, cur_level)
-    max_level = len(ranks)
-
-    if cur_level < max_level:
-        current_floor = ranks[cur_level - 1]
-        next_target = ranks[cur_level]
-        next_level = cur_level + 1
-        points_needed = max(0.0, next_target - point)
-        span = max(1.0, next_target - current_floor)
-        progress_pct = min(100.0, max(0.0, ((point - current_floor) / span) * 100.0))
-    else:
-        cur_level = max_level
-        next_level = max_level
-        next_target = ranks[-1] if ranks else point
-        points_needed = 0.0
-        progress_pct = 100.0
-
-    return {
-        'level': cur_level,
-        'nextLevel': next_level,
-        'point': point,
-        'pointExchangeable': point_exchangeable,
-        'nextTarget': next_target,
-        'pointsNeeded': round(points_needed, 5),
-        'progressPercent': round(progress_pct, 2),
-        'ranks': ranks,
-        'bonusAmount': vip_json.get('bonusAmount', []),
-        'exchangeRatio': vip_json.get('exchangeRatio', []),
-        'bonusClaimed': vip_json.get('bonusClaimed', []),
-    }
-
+# ---------------- PAYLOADS ----------------
 
 def build_compact_vip_payload(session_record: dict) -> dict:
     acc = session_record['account']
     vip = session_record['vip']
     return {
         'trang_thai': True,
+        'api_version': API_VERSION,
         'tai_khoan': acc.get('nickname', ''),
         'so_du_vin': acc.get('vinTotal', 0),
         'so_du_xu': acc.get('xuTotal', 0),
-        'vip_hien_tai': vip.get('level', 0),
-        'vip_tiep_theo': vip.get('nextLevel', 0),
+        'vip_hien_tai': vip.get('level', 1),
+        'vip_tiep_theo': vip.get('nextLevel', 1),
+        'moc_vip_hien_tai': vip.get('currentFloor', 0),
         'diem_vippoint': vip.get('point', 0),
         'diem_doi_thuong': vip.get('pointExchangeable', 0),
         'diem_can_len_vip': vip.get('pointsNeeded', 0),
@@ -229,6 +278,18 @@ def get_session_by_token():
     if not record:
         return None, (jsonify({'trang_thai': False, 'loi': 'Token khong hop le hoac het phien'}), 401)
     return record, None
+
+
+# ---------------- ROUTES ----------------
+
+@app.after_request
+def add_no_cache(resp):
+    # Chống trình duyệt cache index.html (hay gặp khi test trên điện thoại)
+    if request.path == '/' or request.path.endswith('.html'):
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.headers['Expires'] = '0'
+    return resp
 
 
 @app.route('/')
@@ -254,12 +315,19 @@ def api_login():
         if not token_res.get('success'):
             return jsonify(token_res), 401
 
-        vip_data = fetch_vippoint(
-            access_token=login_res['accessToken'],
-            jwt_token=token_res['jwtToken'],
-            fallback_level=login_res['curLevel'],
-            fallback_ranks=login_res['levelRatio'],
-        )
+        try:
+            vip_data = fetch_vippoint(
+                access_token=login_res['accessToken'],
+                jwt_token=token_res['jwtToken'],
+                fallback_level=login_res['curLevel'],
+                fallback_ranks=login_res['levelRatio'],
+            )
+        except Exception:
+            vip_data = build_fallback_vip(
+                login_res['curLevel'],
+                login_res['levelRatio'],
+                point=login_res['account'].get('sessionVippoint', 0) or 0,
+            )
 
         hdx_token = generate_hdx_token()
         record = {
@@ -275,6 +343,7 @@ def api_login():
 
         return jsonify({
             'success': True,
+            'api_version': API_VERSION,
             'hdxToken': hdx_token,
             'account': login_res['account'],
             'vip': vip_data,
@@ -308,7 +377,7 @@ def hdx_lc79_login():
         vip_data = fetch_vippoint(
             access_token=record['tokens']['accessToken'],
             jwt_token=record['tokens']['jwtToken'],
-            fallback_level=record['vip'].get('level', 0),
+            fallback_level=record['vip'].get('level', 1),
             fallback_ranks=record['vip'].get('ranks'),
         )
         record['vip'] = vip_data
@@ -331,6 +400,7 @@ def hdx_lc79_jwt():
 
     payload = {
         'trang_thai': True,
+        'api_version': API_VERSION,
         'tai_khoan': record['account'].get('nickname', ''),
         'access_token': record['tokens'].get('accessToken', ''),
         'jwt_token': record['tokens'].get('jwtToken', ''),
@@ -352,7 +422,7 @@ def hdx_lc79_vippoint():
         vip_data = fetch_vippoint(
             access_token=record['tokens']['accessToken'],
             jwt_token=record['tokens']['jwtToken'],
-            fallback_level=record['vip'].get('level', 0),
+            fallback_level=record['vip'].get('level', 1),
             fallback_ranks=record['vip'].get('ranks'),
         )
         record['vip'] = vip_data
@@ -368,5 +438,5 @@ def hdx_lc79_vippoint():
 
 
 if __name__ == '__main__':
-    print('HuyDaiXuVN LC79 Server chạy tại: http://127.0.0.1:5000')
+    print(f'HuyDaiXuVN LC79 Server v{API_VERSION} chạy tại: http://127.0.0.1:5000')
     app.run(host='0.0.0.0', port=5000, debug=False)
