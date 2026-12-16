@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>HuyDaiXuVN — LC79 Portal</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="page-bg min-h-dvh flex flex-col select-none">
+
+<header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b" style="border-color:var(--border); box-shadow: 0 1px 2px rgba(15,23,42,0.03)">
+    <div class="max-w-3xl mx-auto px-3 flex items-center justify-between" style="height:56px">
+        <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-extrabold text-[11px]">HDX</div>
+            <div class="leading-tight">
+                <div class="text-[13px] font-extrabold text-slate-900">HuyDaiXuVN</div>
+                <div class="text-[10px] text-slate-500">LC79 Portal</div>
+            </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+            <span id="headerStatusBadge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-600">
+                <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Chưa đăng nhập
+            </span>
+            <button id="headerLogoutBtn" title="Đăng xuất" class="hidden p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h5a2 2 0 012 2v1" />
+                </svg>
+            </button>
+        </div>
+    </div>
+</header>
+
+<main class="flex-1 w-full max-w-3xl mx-auto px-3 pt-4 pb-20">
+
+    <!-- TAB 1: HOME -->
+    <section id="tab-home" class="tab-panel space-y-3">
+
+        <div id="loginCard" class="max-w-[400px] mx-auto card p-6">
+            <div class="mb-5">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                    ⚡ LC79 GATEWAY
+                </span>
+                <h1 class="text-2xl font-extrabold text-slate-900 mt-3">Đăng nhập</h1>
+                <p class="text-[12px] text-slate-500 mt-1">Kết nối LC79 · VIP Point · Token tự động</p>
+            </div>
+
+            <form id="loginForm" class="space-y-3" autocomplete="off">
+                <div>
+                    <label for="username" class="block text-[11px] font-bold text-slate-700 mb-1.5">Tài khoản</label>
+                    <input id="username" type="text" placeholder="Nhập tài khoản" class="input-light">
+                </div>
+                <div>
+                    <label for="password" class="block text-[11px] font-bold text-slate-700 mb-1.5">Mật khẩu</label>
+                    <input id="password" type="password" placeholder="Mật khẩu hoặc mã MD5" class="input-light">
+                </div>
+                <button id="submitBtn" type="submit" class="w-full py-3 rounded-xl btn-primary text-[14px] flex items-center justify-center gap-2 cursor-pointer mt-2">
+                    <span id="btnText">ĐĂNG NHẬP</span>
+                    <svg id="btnSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                </button>
+                <div class="text-[10px] text-center text-slate-400 pt-1">Phiên đăng nhập được lưu tự động trên thiết bị này</div>
+            </form>
+        </div>
+
+        <div id="accountCard" class="hidden max-w-[460px] mx-auto space-y-3">
+
+            <div class="card p-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Tài khoản</p>
+                        <h2 id="accNickname" class="text-lg font-extrabold text-slate-900 leading-tight mt-0.5">---</h2>
+                    </div>
+                    <span id="vipBadgeLevel" class="px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-slate-900 text-white">
+                        VIP 1
+                    </span>
+                </div>
+            </div>
+
+            <div class="card p-4">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-[11px] font-semibold text-slate-500">Số dư VIN</span>
+                    <span class="text-[10px] font-bold text-emerald-600 flex items-center gap-1">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
+                    </span>
+                </div>
+                <div id="vinBalance" class="text-3xl font-extrabold text-slate-900 mono leading-none">0</div>
+                <div class="text-[11px] text-slate-500 mt-1.5">Xu: <span id="xuBalance" class="text-slate-700 font-bold mono">0</span></div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="stat p-3">
+                    <p class="text-[10px] font-semibold text-slate-500">VIP hiện tại</p>
+                    <p id="vipCurrentLevel" class="text-base font-extrabold text-slate-900 mt-0.5">VIP 1</p>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Đổi: <span id="pointExchangeable" class="text-slate-700 mono font-semibold">0</span></p>
+                </div>
+                <div class="stat p-3">
+                    <p class="text-[10px] font-semibold text-slate-500">Điểm tích luỹ</p>
+                    <p id="vipTotalPoint" class="text-base font-extrabold text-amber-600 mono mt-0.5">0</p>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Mốc tới: <span id="vipNextTarget" class="text-slate-700 mono font-semibold">0</span></p>
+                </div>
+            </div>
+
+            <div class="card p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold text-slate-700">Tiến độ lên <span id="nextVipLabel" class="text-slate-900">VIP 2</span></span>
+                    <span id="progressPercentText" class="text-[13px] font-extrabold text-amber-600 mono">0%</span>
+                </div>
+                <div class="vip-track w-full">
+                    <div id="vipProgressBar" class="vip-fill" style="width:0%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-500">
+                    <span class="mono">VIP <span id="seekCurrentVip" class="font-bold text-slate-900">1</span> (<span id="currentFloorText">0</span>)</span>
+                    <span class="font-bold text-slate-700">Cần <span id="pointsNeeded" class="mono text-amber-600">0</span> điểm</span>
+                    <span class="mono">VIP <span id="seekNextVip" class="font-bold text-slate-900">2</span> (<span id="nextTargetText">10</span>)</span>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>Mốc: <span id="ranksPreview" class="mono font-semibold text-slate-600">0/10/50/100/500/1K/5K/15K/50K</span></span>
+                    <span>Session VIP: <span id="sessionVipFallback" class="mono font-semibold text-slate-600">0</span></span>
+                </div>
+            </div>
+
+            <div class="card p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-bold text-slate-900">TOKENS</span>
+                    <button data-copy-all class="copy-btn">Copy tất cả</button>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] font-bold text-slate-600">HDX Token</span>
+                        <button class="copy-btn" data-copy="hdxTokenBox">Copy</button>
+                    </div>
+                    <div id="hdxTokenBox" class="token-box mono">---</div>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] font-bold text-slate-600">Access Token</span>
+                        <button class="copy-btn" data-copy="accessTokenBox">Copy</button>
+                    </div>
+                    <div id="accessTokenBox" class="token-box mono">---</div>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] font-bold text-slate-600">JWT Token</span>
+                        <button class="copy-btn" data-copy="jwtTokenBox">Copy</button>
+                    </div>
+                    <div id="jwtTokenBox" class="token-box mono">---</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 2: WALLET -->
+    <section id="tab-wallet" class="tab-panel hidden space-y-3">
+
+        <div id="walletMenu" class="card p-5 space-y-3">
+            <div class="flex items-center justify-between border-b pb-3" style="border-color:var(--border)">
+                <div>
+                    <h2 class="text-lg font-extrabold text-slate-900">Nạp / Rút</h2>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Quản lý giao dịch LC79</p>
+                </div>
+                <span class="px-3 py-1 rounded-full bg-slate-900 text-white text-[11px] font-bold mono" id="walletBalancePill">0 VIN</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="stat p-3.5 space-y-2.5">
+                    <div class="text-[13px] font-extrabold text-slate-900">Nạp QR</div>
+                    <p class="text-[10px] text-slate-500">Tạo mã QR nạp tiền tự động</p>
+                    <button onclick="openWalletSubView('cashin')" class="w-full py-2 rounded-lg btn-amber text-[11px] cursor-pointer">Tạo mã QR</button>
+                </div>
+                <div class="stat p-3.5 space-y-2.5">
+                    <div class="text-[13px] font-extrabold text-slate-900">Rút</div>
+                    <p class="text-[10px] text-slate-500">Chọn ngân hàng &amp; rút tiền</p>
+                    <button onclick="openWalletSubView('withdraw')" class="w-full py-2 rounded-lg btn-ghost text-[11px] cursor-pointer">Tạo lệnh</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="wallet-subview-cashin" class="hidden space-y-3">
+            <button onclick="closeWalletSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-ghost text-[11px] cursor-pointer">← Quay lại</button>
+            <div class="card p-5 space-y-3">
+                <div class="flex items-center justify-between border-b pb-3" style="border-color:var(--border)">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-slate-900">Nạp Tiền</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">QR chuyển khoản tự động</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">CASH-IN</span>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="block text-[11px] font-bold text-slate-700">Chọn nhanh mệnh giá</label>
+                    <div class="flex flex-wrap gap-2" id="cashinQuickAmounts">
+                        <button type="button" class="chip" data-amount="50000">50K</button>
+                        <button type="button" class="chip" data-amount="100000">100K</button>
+                        <button type="button" class="chip active" data-amount="200000">200K</button>
+                        <button type="button" class="chip" data-amount="500000">500K</button>
+                        <button type="button" class="chip" data-amount="1000000">1M</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="cashinAmountInput" class="block text-[11px] font-bold text-slate-700 mb-1.5">Số tiền nạp (VND)</label>
+                    <input id="cashinAmountInput" type="number" min="10000" step="10000" value="200000" class="input-light mono font-bold text-[15px]">
+                </div>
+
+                <button id="cashinSubmitBtn" class="w-full py-3 rounded-xl btn-primary text-[13px] flex items-center justify-center gap-2 cursor-pointer">
+                    <span id="cashinBtnText">TẠO MÃ QR NẠP TIỀN</span>
+                    <svg id="cashinSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                </button>
+
+                <div id="cashinResultCard" class="hidden space-y-3 pt-2">
+                    <div class="border-t pt-3 flex items-center justify-between" style="border-color:var(--border)">
+                        <span class="text-[11px] font-bold text-slate-900">Thông tin chuyển khoản</span>
+                        <span id="cashinCountdownBadge" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold mono border border-slate-200">--:--</span>
+                    </div>
+                    <div class="qr-box"><img id="cashinQrImg" src="" alt="QR"></div>
+                    <div class="space-y-2">
+                        <div class="stat p-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-semibold text-slate-500">Ngân hàng (type)</span>
+                                <button class="copy-btn" data-copy="cashinBankText">Copy</button>
+                            </div>
+                            <div id="cashinBankText" class="text-[14px] font-extrabold text-slate-900 mono mt-0.5">---</div>
+                        </div>
+                        <div class="stat p-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-semibold text-slate-500">Số tài khoản</span>
+                                <button class="copy-btn" data-copy="cashinAccountText">Copy</button>
+                            </div>
+                            <div id="cashinAccountText" class="text-[14px] font-extrabold text-slate-900 mono mt-0.5">---</div>
+                        </div>
+                        <div class="stat p-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-semibold text-slate-500">Tên chủ tài khoản</span>
+                                <button class="copy-btn" data-copy="cashinNameText">Copy</button>
+                            </div>
+                            <div id="cashinNameText" class="text-[13px] font-extrabold text-slate-900 mono mt-0.5">---</div>
+                        </div>
+                        <div class="stat p-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-semibold text-slate-500">Nội dung CK (msg)</span>
+                                <button class="copy-btn" data-copy="cashinMemoText">Copy</button>
+                            </div>
+                            <div id="cashinMemoText" class="text-[15px] font-extrabold text-amber-700 mono tracking-widest mt-0.5">---</div>
+                        </div>
+                        <div class="stat p-3">
+                            <span class="text-[10px] font-semibold text-slate-500">Số tiền nạp</span>
+                            <div id="cashinAmountText" class="text-[16px] font-extrabold text-emerald-600 mono mt-0.5">0 VND</div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="cashinOpenUrlBtn" type="button" class="w-full py-2.5 rounded-xl btn-amber text-[11px] cursor-pointer">MỞ LINK QR</button>
+                        <button id="cashinRefreshBtn" type="button" class="w-full py-2.5 rounded-xl btn-ghost text-[11px] cursor-pointer">TẠO LẠI</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="wallet-subview-withdraw" class="hidden space-y-3">
+            <button onclick="closeWalletSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-ghost text-[11px] cursor-pointer">← Quay lại</button>
+            <div class="card p-5 space-y-3">
+                <div class="flex items-center justify-between border-b pb-3" style="border-color:var(--border)">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-slate-900">Rút Tiền</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Chọn ngân hàng &amp; ví liên kết</p>
+                    </div>
+                    <button onclick="loadBanksAndWallets()" class="px-2.5 py-1 rounded-lg btn-ghost text-[10px] cursor-pointer">↻ Tải lại</button>
+                </div>
+
+                <div class="space-y-2">
+                    <div class="text-[11px] font-bold text-slate-700">Ví đã liên kết</div>
+                    <div id="linkedWalletsBox" class="space-y-2">
+                        <div class="stat p-3 text-[11px] text-slate-500">Chưa tải dữ liệu...</div>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label for="withdrawBankSelect" class="block text-[11px] font-bold text-slate-700">Danh sách ngân hàng</label>
+                    <select id="withdrawBankSelect" class="input-light">
+                        <option value="">Đang tải...</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-1 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Mã ngân hàng (type)</label>
+                        <input id="withdrawTypeInput" type="text" placeholder="VD: MBB" readonly class="input-light mono uppercase bg-slate-50">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Số tài khoản</label>
+                        <input id="withdrawNumberInput" type="text" placeholder="101072011" class="input-light mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Tên chủ tài khoản</label>
+                        <input id="withdrawNameInput" type="text" placeholder="NGUYEN VAN GIA HUY" class="input-light mono uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Số tiền rút (VND)</label>
+                        <input id="withdrawAmountInput" type="number" min="1000" step="1000" placeholder="200000" class="input-light mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">OTP (nếu có)</label>
+                        <input id="withdrawOtpInput" type="text" placeholder="" class="input-light mono">
+                    </div>
+                </div>
+
+                <button id="withdrawSubmitBtn" class="w-full py-3 rounded-xl btn-primary text-[13px] flex items-center justify-center gap-2 cursor-pointer">
+                    <span id="withdrawBtnText">XÁC NHẬN RÚT TIỀN</span>
+                    <svg id="withdrawSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 3: PROMO -->
+    <section id="tab-promo" class="tab-panel hidden space-y-3">
+        <div class="card p-5 space-y-3">
+            <div class="border-b pb-3" style="border-color:var(--border)">
+                <h2 class="text-lg font-extrabold text-slate-900">Khuyến Mãi VIP</h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">Ưu đãi &amp; đặc quyền LC79</p>
+            </div>
+            <div class="stat p-4 flex items-center justify-between gap-2">
+                <div>
+                    <div class="text-[13px] font-extrabold text-slate-900">Thưởng thăng hạng VIP</div>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Tích VIP Point mở khóa mốc thưởng</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-slate-900 text-white shrink-0">VIP</span>
+            </div>
+            <div class="stat p-4 flex items-center justify-between gap-2">
+                <div>
+                    <div class="text-[13px] font-extrabold text-slate-900">Quy đổi điểm VIP</div>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Quy đổi theo tỷ lệ từng cấp</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200 shrink-0">Ưu đãi</span>
+            </div>
+            <div class="stat p-4 flex items-center justify-between gap-2">
+                <div>
+                    <div class="text-[13px] font-extrabold text-slate-900">Hoàn trả cược</div>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Tỷ lệ hoàn trả theo cấp VIP</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">Cashback</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 4: SERVICES -->
+    <section id="tab-services" class="tab-panel hidden space-y-3">
+
+        <div id="servicesMenu" class="card p-4 space-y-2.5">
+            <div class="border-b pb-3" style="border-color:var(--border)">
+                <h2 class="text-lg font-extrabold text-slate-900">Dịch Vụ</h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">Chọn mục để mở trang chức năng</p>
+            </div>
+            <div class="space-y-2">
+                <button onclick="openServiceSubView('giftcode')" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-extrabold text-[10px]">CODE</div>
+                        <div>
+                            <div class="text-[13px] font-extrabold text-slate-900">Nhập Code LC79</div>
+                            <div class="text-[10px] text-slate-500">Nhập mã quà tặng dạng chữ</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-lg">›</span>
+                </button>
+                <button onclick="openServiceSubView('taixiu')" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-extrabold text-xs">TX</div>
+                        <div>
+                            <div class="text-[13px] font-extrabold text-slate-900">Phiên Tài Xỉu (WS)</div>
+                            <div class="text-[10px] text-slate-500">Xúc xắc · Kết quả · Tổng cược · Lịch sử</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-lg">›</span>
+                </button>
+                <button onclick="openServiceSubView('taixiumd5')" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-extrabold text-[10px]">MD5</div>
+                        <div>
+                            <div class="text-[13px] font-extrabold text-slate-900">Tài Xỉu MD5 (WS)</div>
+                            <div class="text-[10px] text-slate-500">MD5 · Xúc xắc · Kết quả · Lịch sử</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-lg">›</span>
+                </button>
+                <button onclick="openCashInFromService()" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-extrabold text-[10px]">NẠP</div>
+                        <div>
+                            <div class="text-[13px] font-extrabold text-slate-900">Nạp Tiền QR Ngân Hàng</div>
+                            <div class="text-[10px] text-slate-500">Tạo mã QR nạp tiền tự động</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-lg">›</span>
+                </button>
+                <button onclick="openServiceSubView('withdraw')" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center font-extrabold text-[10px]">BANK</div>
+                        <div>
+                            <div class="text-[13px] font-extrabold text-slate-900">Rút Tiền Ngân Hàng</div>
+                            <div class="text-[10px] text-slate-500">Ví liên kết &amp; danh sách ngân hàng</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-lg">›</span>
+                </button>
+                <button id="refreshVipBtn" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-extrabold text-[10px]">VIP</div>
+                        <div>
+                            <div class="text-[13px] font-extrabold text-slate-900">Đồng Bộ VIP Point</div>
+                            <div class="text-[10px] text-slate-500">Cập nhật điểm VIP mới nhất</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-lg">↻</span>
+                </button>
+                <button onclick="openSupportAlert()" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-slate-200 text-slate-700 flex items-center justify-center font-extrabold text-[10px]">24/7</div>
+                        <div>
+                            <div class="text-[13px] font-extrabold text-slate-900">Hỗ Trợ Kỹ Thuật</div>
+                            <div class="text-[10px] text-slate-500">Liên hệ quản trị viên</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-lg">›</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- GIFTCODE -->
+        <div id="subview-giftcode" class="hidden space-y-3">
+            <button onclick="closeServiceSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-ghost text-[11px] cursor-pointer">← Quay lại</button>
+            <div class="card p-5 space-y-3">
+                <div class="flex items-center justify-between border-b pb-3" style="border-color:var(--border)">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-slate-900">Nhập Code LC79</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Mã chữ (VD: PUNICMCOG)</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">GIFTCODE</span>
+                </div>
+                <div class="space-y-2.5">
+                    <label for="giftcodeInput" class="block text-[11px] font-bold text-slate-700">Mã quà tặng</label>
+                    <input id="giftcodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="PUNICMCOG" class="input-light mono tracking-widest uppercase text-center text-[15px] font-bold">
+                    <button id="redeemCodeBtn" class="w-full py-3 rounded-xl btn-primary text-[13px] flex items-center justify-center gap-2 cursor-pointer">
+                        <span id="redeemBtnText">NHẬP CODE NGAY</span>
+                        <svg id="redeemSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div class="stat p-3 text-[10px] text-slate-500 leading-relaxed">
+                    Nhập mã dạng chữ/số không dấu (ví dụ <b class="text-slate-700">PUNICMCOG</b>). Mã sai hoặc hết hạn sẽ báo từ LC79.
+                </div>
+            </div>
+        </div>
+
+        <!-- PHIÊN TÀI XỈU -->
+        <div id="subview-taixiu" class="hidden space-y-3">
+            <button onclick="closeServiceSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-ghost text-[11px] cursor-pointer">← Quay lại</button>
+            <div class="card p-5 space-y-4">
+                <div class="flex items-center justify-between border-b pb-3" style="border-color:var(--border)">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-slate-900">Phiên Tài Xỉu</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">WebSocket wtx.tele68.com</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button id="taixiuAutoBtn" class="px-2.5 py-1.5 rounded-lg btn-ghost text-[10px] cursor-pointer">🔴 Auto</button>
+                        <button id="taixiuRefreshBtn" class="px-2.5 py-1.5 rounded-lg btn-amber text-[11px] cursor-pointer">↻ Lấy</button>
+                    </div>
+                </div>
+
+                <div id="taixiuLoadingBox" class="stat p-4 text-center text-[12px] text-slate-500">
+                    Bấm "Lấy" để tải phiên TX hiện tại.
+                </div>
+
+                <div id="taixiuResultBox" class="hidden space-y-3">
+
+                    <!-- PHIÊN MỚI NHẤT CÓ KẾT QUẢ -->
+                    <div class="result-card p-4 space-y-3">
+                        <div class="flex items-center justify-between relative z-10">
+                            <div>
+                                <div class="text-[10px] font-bold text-amber-800 uppercase tracking-wide">Phiên mới nhất có kết quả</div>
+                                <div class="text-base font-extrabold text-slate-900 mono mt-0.5">#<span id="txLatestPhien">---</span></div>
+                            </div>
+                            <span id="txLatestKetQua" class="px-3 py-1.5 rounded-lg text-[12px] font-extrabold badge-neutral">---</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-3 relative z-10">
+                            <div id="txLatestDice1" class="dice">?</div>
+                            <div id="txLatestDice2" class="dice">?</div>
+                            <div id="txLatestDice3" class="dice">?</div>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 relative z-10">
+                            <div class="bg-white/90 backdrop-blur p-2 rounded-lg border border-amber-200 text-center">
+                                <div class="text-[9px] font-bold text-slate-500 uppercase">Tổng</div>
+                                <div id="txLatestTong" class="text-lg font-extrabold text-slate-900 mono">0</div>
+                            </div>
+                            <div class="bg-white/90 backdrop-blur p-2 rounded-lg border border-rose-200 text-center">
+                                <div class="text-[9px] font-bold text-rose-700 uppercase">Người TÀI</div>
+                                <div id="txLatestNguoiTai" class="text-lg font-extrabold text-rose-600 mono">0</div>
+                            </div>
+                            <div class="bg-white/90 backdrop-blur p-2 rounded-lg border border-blue-200 text-center">
+                                <div class="text-[9px] font-bold text-blue-700 uppercase">Người XỈU</div>
+                                <div id="txLatestNguoiXiu" class="text-lg font-extrabold text-blue-600 mono">0</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PHIÊN HIỆN TẠI -->
+                    <div class="card-2 p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="section-title">Phiên hiện tại</span>
+                            <span id="txCurrentState" class="px-2.5 py-1 rounded-md text-[10px] font-extrabold badge-neutral">---</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Mã phiên</p>
+                                <p id="txCurrentId" class="text-base font-extrabold text-slate-900 mono mt-0.5">---</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Tổng cược</p>
+                                <p id="txCurrentTongCuoc" class="text-base font-extrabold text-slate-900 mono mt-0.5">0</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Cược TÀI</p>
+                                <p id="txCurrentCuocTai" class="text-sm font-extrabold text-rose-600 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Cược XỈU</p>
+                                <p id="txCurrentCuocXiu" class="text-sm font-extrabold text-blue-600 mono mt-0.5">0</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Số người TÀI</p>
+                                <p id="txCurrentNguoiTai" class="text-sm font-extrabold text-rose-600 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Số người XỈU</p>
+                                <p id="txCurrentNguoiXiu" class="text-sm font-extrabold text-blue-600 mono mt-0.5">0</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Số dư</p>
+                                <p id="txYourBalance" class="text-sm font-extrabold text-emerald-600 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Jackpot</p>
+                                <p id="txJackpot" class="text-sm font-bold text-slate-900 mt-0.5">Không</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- LỊCH SỬ -->
+                    <div class="card-2 p-4 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="section-title">Lịch sử phiên</span>
+                            <span class="text-[10px] text-slate-500">Phiên · Xúc xắc · Kết quả</span>
+                        </div>
+                        <div id="txHistoryList" class="history-table space-y-1.5">
+                            <div class="stat p-4 text-center text-[11px] text-slate-500">Chưa có lịch sử phiên</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PHIÊN TÀI XỈU MD5 -->
+        <div id="subview-taixiumd5" class="hidden space-y-3">
+            <button onclick="closeServiceSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-ghost text-[11px] cursor-pointer">← Quay lại</button>
+            <div class="card p-5 space-y-4">
+                <div class="flex items-center justify-between border-b pb-3" style="border-color:var(--border)">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-slate-900">Tài Xỉu MD5</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">WebSocket wtxmd52.tele68.com</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button id="taixiumd5AutoBtn" class="px-2.5 py-1.5 rounded-lg btn-ghost text-[10px] cursor-pointer">🔴 Auto</button>
+                        <button id="taixiumd5RefreshBtn" class="px-2.5 py-1.5 rounded-lg btn-amber text-[11px] cursor-pointer">↻ Lấy</button>
+                    </div>
+                </div>
+
+                <div id="taixiumd5LoadingBox" class="stat p-4 text-center text-[12px] text-slate-500">
+                    Bấm "Lấy" để tải phiên TXMD5 hiện tại.
+                </div>
+
+                <div id="taixiumd5ResultBox" class="hidden space-y-3">
+
+                    <!-- PHIÊN MỚI NHẤT CÓ KẾT QUẢ -->
+                    <div class="result-card p-4 space-y-3">
+                        <div class="flex items-center justify-between relative z-10">
+                            <div>
+                                <div class="text-[10px] font-bold text-amber-800 uppercase tracking-wide">Phiên mới nhất có kết quả</div>
+                                <div class="text-base font-extrabold text-slate-900 mono mt-0.5">#<span id="txmd5LatestPhien">---</span></div>
+                            </div>
+                            <span id="txmd5LatestKetQua" class="px-3 py-1.5 rounded-lg text-[12px] font-extrabold badge-neutral">---</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-3 relative z-10">
+                            <div id="txmd5LatestDice1" class="dice">?</div>
+                            <div id="txmd5LatestDice2" class="dice">?</div>
+                            <div id="txmd5LatestDice3" class="dice">?</div>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 relative z-10">
+                            <div class="bg-white/90 backdrop-blur p-2 rounded-lg border border-amber-200 text-center">
+                                <div class="text-[9px] font-bold text-slate-500 uppercase">Tổng</div>
+                                <div id="txmd5LatestTong" class="text-lg font-extrabold text-slate-900 mono">0</div>
+                            </div>
+                            <div class="bg-white/90 backdrop-blur p-2 rounded-lg border border-rose-200 text-center">
+                                <div class="text-[9px] font-bold text-rose-700 uppercase">Người TÀI</div>
+                                <div id="txmd5LatestNguoiTai" class="text-lg font-extrabold text-rose-600 mono">0</div>
+                            </div>
+                            <div class="bg-white/90 backdrop-blur p-2 rounded-lg border border-blue-200 text-center">
+                                <div class="text-[9px] font-bold text-blue-700 uppercase">Người XỈU</div>
+                                <div id="txmd5LatestNguoiXiu" class="text-lg font-extrabold text-blue-600 mono">0</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PHIÊN HIỆN TẠI -->
+                    <div class="card-2 p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="section-title">Phiên hiện tại</span>
+                            <span id="txmd5CurrentState" class="px-2.5 py-1 rounded-md text-[10px] font-extrabold badge-neutral">---</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Mã phiên</p>
+                                <p id="txmd5CurrentId" class="text-base font-extrabold text-slate-900 mono mt-0.5">---</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">subTick</p>
+                                <p id="txmd5SubTick" class="text-base font-extrabold text-slate-900 mono mt-0.5">---</p>
+                            </div>
+                        </div>
+                        <div class="stat p-3">
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="text-[10px] font-semibold text-slate-500">MD5 Hash</span>
+                                <button class="copy-btn" data-copy="txmd5HashText">Copy</button>
+                            </div>
+                            <div id="txmd5HashText" class="text-[11px] font-bold text-purple-700 mono break-all">---</div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Tổng cược</p>
+                                <p id="txmd5CurrentTongCuoc" class="text-base font-extrabold text-slate-900 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Cược lớn nhất</p>
+                                <p id="txmd5MaxBet" class="text-base font-extrabold text-amber-600 mono mt-0.5">0</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Cược TÀI</p>
+                                <p id="txmd5CurrentCuocTai" class="text-sm font-extrabold text-rose-600 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Cược XỈU</p>
+                                <p id="txmd5CurrentCuocXiu" class="text-sm font-extrabold text-blue-600 mono mt-0.5">0</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Số người TÀI</p>
+                                <p id="txmd5CurrentNguoiTai" class="text-sm font-extrabold text-rose-600 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Số người XỈU</p>
+                                <p id="txmd5CurrentNguoiXiu" class="text-sm font-extrabold text-blue-600 mono mt-0.5">0</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Số dư</p>
+                                <p id="txmd5YourBalance" class="text-sm font-extrabold text-emerald-600 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Jackpot</p>
+                                <p id="txmd5Jackpot" class="text-sm font-bold text-slate-900 mt-0.5">Không</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- CƯỢC CỦA BẠN -->
+                    <div class="card-2 p-4 space-y-2.5">
+                        <div class="section-title">Cược của bạn</div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Cược hiện tại</p>
+                                <p id="txmd5BetAmount" class="text-sm font-extrabold text-slate-900 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Cửa đặt</p>
+                                <p id="txmd5BetType" class="text-sm font-extrabold text-slate-900 mono mt-0.5">---</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Thắng</p>
+                                <p id="txmd5Won" class="text-sm font-extrabold text-emerald-600 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Jackpot</p>
+                                <p id="txmd5WonJackpot" class="text-sm font-extrabold text-amber-600 mono mt-0.5">0</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Hoàn tiền</p>
+                                <p id="txmd5RefundAmount" class="text-sm font-extrabold text-slate-900 mono mt-0.5">0</p>
+                            </div>
+                            <div class="stat p-3">
+                                <p class="text-[10px] font-semibold text-slate-500">Chuỗi (streak)</p>
+                                <p id="txmd5Streak" class="text-sm font-extrabold text-slate-900 mono mt-0.5">---</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- LỊCH SỬ -->
+                    <div class="card-2 p-4 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="section-title">Lịch sử phiên</span>
+                            <span class="text-[10px] text-slate-500">Phiên · Xúc xắc · Kết quả</span>
+                        </div>
+                        <div id="txmd5HistoryList" class="history-table space-y-1.5">
+                            <div class="stat p-4 text-center text-[11px] text-slate-500">Chưa có lịch sử phiên</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- WITHDRAW / BANK -->
+        <div id="subview-withdraw" class="hidden space-y-3">
+            <button onclick="closeServiceSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-ghost text-[11px] cursor-pointer">← Quay lại</button>
+            <div class="card p-5 space-y-3">
+                <div class="flex items-center justify-between border-b pb-3" style="border-color:var(--border)">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-slate-900">Rút Tiền</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Ví liên kết &amp; danh sách ngân hàng</p>
+                    </div>
+                    <button onclick="loadBanksAndWallets()" class="px-2.5 py-1 rounded-lg btn-ghost text-[10px] cursor-pointer">↻ Tải lại</button>
+                </div>
+
+                <div class="space-y-2">
+                    <div class="text-[11px] font-bold text-slate-700">Ví đã liên kết</div>
+                    <div id="linkedWalletsBoxService" class="space-y-2">
+                        <div class="stat p-3 text-[11px] text-slate-500">Chưa tải dữ liệu...</div>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label for="withdrawBankSelectService" class="block text-[11px] font-bold text-slate-700">Danh sách ngân hàng</label>
+                    <select id="withdrawBankSelectService" class="input-light">
+                        <option value="">Đang tải...</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-1 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Mã ngân hàng (type)</label>
+                        <input id="withdrawTypeInputService" type="text" placeholder="VD: MBB" readonly class="input-light mono uppercase bg-slate-50">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Số tài khoản</label>
+                        <input id="withdrawNumberInputService" type="text" placeholder="101072011" class="input-light mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Tên chủ tài khoản</label>
+                        <input id="withdrawNameInputService" type="text" placeholder="NGUYEN VAN GIA HUY" class="input-light mono uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Số tiền rút (VND)</label>
+                        <input id="withdrawAmountInputService" type="number" min="1000" step="1000" placeholder="200000" class="input-light mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">OTP (nếu có)</label>
+                        <input id="withdrawOtpInputService" type="text" placeholder="" class="input-light mono">
+                    </div>
+                </div>
+
+                <button id="withdrawSubmitBtnService" class="w-full py-3 rounded-xl btn-primary text-[13px] flex items-center justify-center gap-2 cursor-pointer">
+                    <span id="withdrawBtnTextService">XÁC NHẬN RÚT TIỀN</span>
+                    <svg id="withdrawSpinnerService" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 5: DOCS -->
+    <section id="tab-docs" class="tab-panel hidden space-y-3">
+        <div class="card p-5 space-y-4">
+            <div class="border-b pb-3" style="border-color:var(--border)">
+                <span class="inline-block px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700 mb-1.5">HUYDAIXUVN API V2.1</span>
+                <h2 class="text-lg font-extrabold text-slate-900">Tài Liệu API LC79</h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">Base URL: <code id="baseOriginCode" class="mono font-bold text-slate-800">https://...</code></p>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">1. Login API</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlLogin" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/login?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlLogin">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">2. JWT &amp; Access Token</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlJwt" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/jwt?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlJwt">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">3. VIP Point</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlVip" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/vippoint?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlVip">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">4. Nhập Code</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlGiftcode" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/giftcode?token=hdx-{token}&code=PUNICMCOG</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlGiftcode">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">5. Nạp QR (Cash-in)</span>
+                    <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[9px] font-extrabold mono">GET/POST</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlCashin" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/cashin?token=hdx-{token}&amount=200000</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlCashin">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">6. List Bank</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlBanks" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/banks?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlBanks">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">7. Ví liên kết</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlWallets" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/wallets?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlWallets">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">8. Rút tiền</span>
+                    <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[9px] font-extrabold mono">POST/GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlWithdraw" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/withdraw?token=hdx-{token}&type=MBB&number=...&name=...&amount=200000&otp=</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlWithdraw">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">9. Phiên Tài Xỉu</span>
+                    <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <p class="text-[10px] text-slate-600">Trả về top-level: <code class="mono">phien, xuc_xac_1, xuc_xac_2, xuc_xac_3, tong, ket_qua, tongsonguoidatxiu, tongsonguoidattai</code></p>
+                <div class="relative">
+                    <div id="docUrlTaixiu" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/taixiu?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlTaixiu">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">10. Tài Xỉu MD5</span>
+                    <span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <p class="text-[10px] text-slate-600">Trả về top-level: <code class="mono">phien, xuc_xac_1, xuc_xac_2, xuc_xac_3, tong, ket_qua, tongsonguoidatxiu, tongsonguoidattai</code></p>
+                <div class="relative">
+                    <div id="docUrlTaixiuMd5" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/taixiumd5?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlTaixiuMd5">Copy</button>
+                </div>
+            </div>
+
+            <div class="stat p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-extrabold text-slate-900">11. Khôi phục phiên</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlMe" class="token-box mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/me?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlMe">Copy</button>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<nav class="fixed bottom-0 inset-x-0 z-30 border-t bg-white/95 backdrop-blur-md" style="border-color:var(--border); box-shadow: 0 -1px 2px rgba(15,23,42,0.03)">
+    <div class="max-w-3xl mx-auto grid grid-cols-5 h-16 px-1">
+        <button data-tab="home" class="nav-btn active flex flex-col items-center justify-center gap-0.5 text-[10px] cursor-pointer">
+            <span class="nav-icon-wrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-9 9 9M4 10v10a1 1 0 001 1h5m10-11v10a1 1 0 01-1 1h-5m-6 0v-6a1 1 0 011-1h2a1 1 0 011 1v6"/></svg></span>
+            <span>Trang Chủ</span>
+        </button>
+        <button data-tab="wallet" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] cursor-pointer">
+            <span class="nav-icon-wrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg></span>
+            <span>Nạp/Rút</span>
+        </button>
+        <button data-tab="promo" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] cursor-pointer">
+            <span class="nav-icon-wrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg></span>
+            <span>Khuyến Mãi</span>
+        </button>
+        <button data-tab="services" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] cursor-pointer">
+            <span class="nav-icon-wrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg></span>
+            <span>Dịch Vụ</span>
+        </button>
+        <button data-tab="docs" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] cursor-pointer">
+            <span class="nav-icon-wrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg></span>
+            <span>API</span>
+        </button>
+    </div>
+</nav>
+
+<script src="/static/js/core.js"></script>
+<script src="/static/js/auth.js"></script>
+<script src="/static/js/wallet.js"></script>
+<script src="/static/js/game.js"></script>
+</body>
+</html>
