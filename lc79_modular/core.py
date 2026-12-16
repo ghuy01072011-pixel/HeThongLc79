@@ -1,0 +1,616 @@
+import base64
+import hashlib
+import json
+import os
+import secrets
+import socket
+import ssl
+import struct
+import time
+import requests
+from flask import Flask, Blueprint, jsonify, request, send_from_directory, current_app
+from flask_cors import CORS
+
+API_VERSION = '2.1'
+LOGIN_URL = 'https://apifo88daigia.tele68.com/api'
+AUTH_LOGIN_URL = 'https://wlb.tele68.com/v1/lobby/auth/login?cp=R&cl=R&pf=ios&at='
+VIPPOINT_URL = 'https://wlb.tele68.com/v1/lobby/vippoint'
+GIFTCODE_URL = 'https://gameapi.tele68.com/v1/giftcode/redemption'
+LIST_BANK_URL = 'https://wlb.tele68.com/v1/lobby/payment-info/list-bank/cashout'
+WALLET_USED_URL = 'https://gameapi.tele68.com/v1/payment-app/wallet-used'
+CASHOUT_BANK_URL = 'https://gameapi.tele68.com/v1/payment-app/cash-out/bank'
+CASHIN_BANK_URL = 'https://gameapi.tele68.com/v1/payment-app/cash-in/bank'
+TX_WS_HOST = 'wtx.tele68.com'
+TX_WS_PATH = '/tx/?EIO=4&transport=websocket'
+TX_WS_ORIGIN = 'https://wtx.tele68.com'
+TX_NAMESPACE = '/tx'
+TXMD5_WS_HOST = 'wtxmd52.tele68.com'
+TXMD5_WS_PATH = '/txmd5/?EIO=4&transport=websocket'
+TXMD5_WS_ORIGIN = 'https://wtxmd52.tele68.com'
+TXMD5_NAMESPACE = '/txmd5'
+TX_BASIC_AUTH = 'KG51bGwpOihudWxsKQ=='
+DEFAULT_RANKS = [0, 10, 50, 100, 500, 1000, 5000, 15000, 50000]
+COMMON_HEADERS = {
+    'User-Agent': 'Brothers/0 CFNetwork/3896.100.1.2.1 Darwin/27.0.0',
+    'Accept': '*/*',
+    'Accept-Language': 'vi-VN,vi;q=0.9',
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Accept-Encoding': 'gzip, deflate',
+}
+
+SESSION_STORE = {}
+HISTORY_STORE = {'tx': [], 'txmd5': []}
+def generate_hdx_token() -> str:
+    return f"hdx-{secrets.token_hex(20)}"
+def ensure_md5(password: str) -> str:
+    pw = password.strip()
+    if len(pw) == 32 and all(c in '0123456789abcdefABCDEF' for c in pw):
+        return pw.lower()
+    return hashlib.md5(pw.encode('utf-8')).hexdigest()
+def decode_session_key(session_key: str) -> dict:
+    if not session_key:
+        return {}
+    try:
+        padded = session_key + '=' * (-len(session_key) % 4)
+        decoded_str = base64.b64decode(padded).decode('utf-8')
+        return json.loads(decoded_str)
+    except Exception:
+        return {}
+def normalize_ranks(raw_ranks, fallback_ranks=None) -> list:
+    for cand in (raw_ranks, fallback_ranks, DEFAULT_RANKS):
+        if not isinstance(cand, (list, tuple)) or len(cand) < 2:
+            continue
+        try:
+            vals = [float(x) for x in cand]
+        except (TypeError, ValueError):
+            continue
+        if vals[0] == 0 and all(vals[i] <= vals[i + 1] for i in range(len(vals) - 1)):
+            return vals
+    return [float(x) for x in DEFAULT_RANKS]
+def derive_level_from_point(point: float, ranks: list) -> int:
+    level = 1
+    for i, r in enumerate(ranks):
+        if point >= r:
+            level = i + 1
+        else:
+            break
+    return max(1, min(level, len(ranks)))
+def compute_vip_progress(point, cur_level, ranks):
+    max_level = len(ranks)
+    cur_level = max(1, min(int(cur_level), max_level))
+    if cur_level < max_level:
+        current_floor = ranks[cur_level - 1]
+        next_target = ranks[cur_level]
+        next_level = cur_level + 1
+        points_needed = max(0.0, next_target - point)
+        span = max(1.0, next_target - current_floor)
+        progress_pct = min(100.0, max(0.0, ((point - current_floor) / span) * 100.0))
+    else:
+        current_floor = ranks[max_level - 1]
+        next_target = ranks[max_level - 1]
+        next_level = cur_level
+        points_needed = 0.0
+        progress_pct = 100.0
+    return cur_level, next_level, current_floor, next_target, points_needed, progress_pct
+def fetch_vippoint(access_token, jwt_token, fallback_level=0, fallback_ranks=None):
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'wlb.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    resp = requests.get(VIPPOINT_URL, params=params, headers=headers, timeout=15)
+    resp.raise_for_status()
+    vip_json = resp.json()
+    ranks = normalize_ranks(vip_json.get('ranks'), fallback_ranks)
+    point = float(vip_json.get('point', 0) or 0)
+    point_exchangeable = float(vip_json.get('pointExchangeable', 0) or 0)
+    raw_level = vip_json.get('level')
+    cur_level = int(raw_level) if raw_level is not None else int(fallback_level or 1)
+    if point > 0:
+        cur_level = derive_level_from_point(point, ranks)
+    cur_level, next_level, current_floor, next_target, points_needed, progress_pct = compute_vip_progress(point, cur_level, ranks)
+    return {
+        'level': cur_level, 'nextLevel': next_level, 'currentFloor': current_floor,
+        'nextTarget': next_target, 'point': point, 'pointExchangeable': point_exchangeable,
+        'pointsNeeded': round(points_needed, 5), 'progressPercent': round(progress_pct, 2),
+        'ranks': ranks,
+        'bonusAmount': vip_json.get('bonusAmount', []),
+        'exchangeRatio': vip_json.get('exchangeRatio', []),
+        'bonusClaimed': vip_json.get('bonusClaimed', []),
+    }
+def build_fallback_vip(level, ranks, point=0.0):
+    ranks = normalize_ranks(ranks)
+    point = float(point or 0)
+    cur_level = int(level or 1)
+    if point > 0:
+        cur_level = derive_level_from_point(point, ranks)
+    cur_level, next_level, current_floor, next_target, points_needed, progress_pct = compute_vip_progress(point, cur_level, ranks)
+    return {
+        'level': cur_level, 'nextLevel': next_level, 'currentFloor': current_floor,
+        'nextTarget': next_target, 'point': point, 'pointExchangeable': 0.0,
+        'pointsNeeded': round(points_needed, 5), 'progressPercent': round(progress_pct, 2),
+        'ranks': ranks, 'bonusAmount': [], 'exchangeRatio': [], 'bonusClaimed': [],
+    }
+def perform_login(username, password):
+    pw_md5 = ensure_md5(password)
+    params = {'c': '3', 'un': username.strip(), 'pw': pw_md5, 'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': ''}
+    resp = requests.get(LOGIN_URL, params=params, headers=COMMON_HEADERS, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get('success'):
+        return {'success': False, 'errorCode': data.get('errorCode', 'ERR'),
+                'message': f"Đăng nhập thất bại (Mã lỗi: {data.get('errorCode', 'N/A')})"}
+    session_key = data.get('sessionKey', '')
+    session_info = decode_session_key(session_key)
+    nickname = session_info.get('nickname') or username.strip()
+    return {
+        'success': True, 'nickname': nickname, 'accessToken': data.get('accessToken', ''),
+        'sessionKey': session_key, 'curLevel': data.get('curLevel', 0),
+        'levelRatio': data.get('levelRatio') or DEFAULT_RANKS,
+        'account': {
+            'nickname': nickname,
+            'vinTotal': session_info.get('vinTotal', 0),
+            'xuTotal': session_info.get('xuTotal', 0),
+            'sessionVippoint': session_info.get('vippoint', 0),
+            'ipAddress': session_info.get('ipAddress', ''),
+            'createTime': session_info.get('createTime', ''),
+        },
+    }
+def fetch_jwt_token(nickname, access_token):
+    if not nickname or not access_token:
+        return {'success': False, 'message': 'Thiếu nickName hoặc accessToken.'}
+    headers = {**COMMON_HEADERS, 'Host': 'wlb.tele68.com', 'Authorization': 'Bearer null'}
+    payload = {'nickName': nickname, 'accessToken': access_token}
+    resp = requests.post(AUTH_LOGIN_URL, json=payload, headers=headers, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    jwt_token = data.get('token')
+    if not jwt_token:
+        return {'success': False, 'message': 'Không nhận được JWT token.', 'raw': data}
+    return {'success': True, 'jwtToken': jwt_token, 'raw': data}
+def parse_json_safe(resp):
+    text = (resp.text or '').strip()
+    if not text:
+        return None, 'Empty response body'
+    try:
+        return resp.json(), None
+    except ValueError as exc:
+        return None, f'Non-JSON response (status={resp.status_code}): {text[:160]}'
+def compute_bet_counts(bets):
+    tai = 0
+    xiu = 0
+    if isinstance(bets, list):
+        for b in bets:
+            if not isinstance(b, dict):
+                continue
+            t = str(b.get('type') or '').upper()
+            if t == 'TAI':
+                tai += 1
+            elif t == 'XIU':
+                xiu += 1
+    return {'tai': tai, 'xiu': xiu}
+def add_to_history(key, session_dict):
+    if not isinstance(session_dict, dict):
+        return
+    sid = session_dict.get('id')
+    if sid is None:
+        return
+    hist = HISTORY_STORE.setdefault(key, [])
+    now = int(time.time())
+    bets = session_dict.get('bets') if isinstance(session_dict.get('bets'), list) else None
+    counts = compute_bet_counts(bets) if bets else None
+
+    for item in hist:
+        if item.get('id') == sid:
+            for k, v in session_dict.items():
+                if v is not None and v != []:
+                    item[k] = v
+            if counts:
+                item['tongsonguoidattai'] = counts['tai']
+                item['tongsonguoidatxiu'] = counts['xiu']
+            if not item.get('thoi_gian'):
+                item['thoi_gian'] = now
+            return
+
+    entry = dict(session_dict)
+    entry.setdefault('thoi_gian', now)
+    if counts:
+        entry['tongsonguoidattai'] = counts['tai']
+        entry['tongsonguoidatxiu'] = counts['xiu']
+    hist.insert(0, entry)
+    if len(hist) > 50:
+        del hist[50:]
+def serialize_history(key, limit=20):
+    hist = HISTORY_STORE.get(key, [])[:limit]
+    out = []
+    for h in hist:
+        d = h.get('dices') if isinstance(h.get('dices'), list) else []
+        ds = sum(int(x) for x in d if isinstance(x, (int, float)))
+        raw = str(h.get('resultTruyenThong') or '').upper()
+        vn = 'TÀI' if raw == 'TAI' else ('XỈU' if raw == 'XIU' else raw)
+        out.append({
+            'id': h.get('id'),
+            'xuc_xac': d,
+            'tong_xuc_xac': ds,
+            'ket_qua': raw,
+            'ket_qua_vn': vn,
+            'jackpot': bool(h.get('isWinJackpot', False)),
+            'thoi_gian': h.get('thoi_gian', 0),
+            'tongsonguoidattai': int(h.get('tongsonguoidattai', 0) or 0),
+            'tongsonguoidatxiu': int(h.get('tongsonguoidatxiu', 0) or 0),
+        })
+    return out
+def get_latest_result(key):
+    for h in HISTORY_STORE.get(key, []):
+        if h.get('dices') and h.get('resultTruyenThong'):
+            return h
+    return None
+class MiniWebSocket:
+    def __init__(self, host, path, origin, timeout=10):
+        self.host = host
+        self.path = path
+        self.origin = origin
+        self.timeout = timeout
+        self.sock = None
+        self.buf = b''
+
+    def connect(self):
+        raw_sock = socket.create_connection((self.host, 443), timeout=self.timeout)
+        ctx = ssl.create_default_context()
+        self.sock = ctx.wrap_socket(raw_sock, server_hostname=self.host)
+        self.sock.settimeout(self.timeout)
+        key = base64.b64encode(secrets.token_bytes(16)).decode('ascii')
+        lines = [
+            f'GET {self.path} HTTP/1.1',
+            f'Host: {self.host}',
+            'Upgrade: websocket', 'Connection: Upgrade',
+            f'Sec-WebSocket-Key: {key}',
+            'Sec-WebSocket-Version: 13',
+            f'Origin: {self.origin}',
+            f'Authorization: Basic {TX_BASIC_AUTH}',
+            'User-Agent: Brothers/0 CFNetwork/3896.100.1.2.1 Darwin/27.0.0',
+            'Cache-Control: no-cache',
+            '', ''
+        ]
+        self.sock.sendall('\r\n'.join(lines).encode('utf-8'))
+        while b'\r\n\r\n' not in self.buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError('WebSocket handshake failed')
+            self.buf += chunk
+        header_part, self.buf = self.buf.split(b'\r\n\r\n', 1)
+        first_line = header_part.split(b'\r\n', 1)[0].decode('utf-8', errors='ignore')
+        if '101' not in first_line:
+            raise RuntimeError(f'Handshake failed: {first_line}')
+        return True
+
+    def _read_exact(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError('Connection closed')
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def send_text(self, text):
+        payload = text.encode('utf-8')
+        header = bytearray([0x81])
+        length = len(payload)
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack('!H', length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack('!Q', length))
+        mask = secrets.token_bytes(4)
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def _send_control(self, opcode, payload=b''):
+        header = bytearray([0x80 | (opcode & 0x0F)])
+        header.append(0x80 | len(payload))
+        mask = secrets.token_bytes(4)
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def recv_text(self):
+        while True:
+            b1, b2 = self._read_exact(2)
+            opcode = b1 & 0x0F
+            masked = b2 & 0x80
+            length = b2 & 0x7F
+            if length == 126:
+                length = struct.unpack('!H', self._read_exact(2))[0]
+            elif length == 127:
+                length = struct.unpack('!Q', self._read_exact(8))[0]
+            mask = self._read_exact(4) if masked else None
+            payload = self._read_exact(length) if length > 0 else b''
+            if mask:
+                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+            if opcode == 0x9:
+                self._send_control(0xA, payload); continue
+            if opcode == 0xA:
+                continue
+            if opcode == 0x8:
+                raise RuntimeError('Closed by server')
+            if opcode == 0x1:
+                return payload.decode('utf-8', errors='replace')
+
+    def close(self):
+        try:
+            if self.sock:
+                self._send_control(0x8)
+                self.sock.close()
+        except Exception:
+            pass
+        self.sock = None
+def fetch_socket_game_info(host, path, origin, namespace, jwt_token,
+                            max_wait=15.0, want_current_session=False, history_key=None):
+    if not jwt_token:
+        return {'success': False, 'error': 'Thiếu JWT token'}
+
+    ws = MiniWebSocket(host, path, origin, timeout=max_wait)
+    sessions_by_id = {}
+    session_info = None
+    your_info = None
+    your_current_session = None
+    other_events = {}
+    open_packet = None
+    result_at = None
+
+    deadline = time.time() + max_wait
+    try:
+        ws.connect()
+        ws.sock.settimeout(0.5)
+
+        # Engine.IO open packet
+        while time.time() < deadline:
+            try:
+                msg = ws.recv_text()
+            except socket.timeout:
+                continue
+            if msg.startswith('0'):
+                try:
+                    open_packet = json.loads(msg[1:])
+                except Exception:
+                    open_packet = {'raw': msg[1:]}
+                break
+
+        # Auth namespace
+        auth_payload = json.dumps({'token': jwt_token}, separators=(',', ':'))
+        ws.send_text(f'40{namespace},{auth_payload}')
+
+        # Chờ connected
+        while time.time() < deadline:
+            try:
+                msg = ws.recv_text()
+            except socket.timeout:
+                continue
+            if msg.startswith(f'40{namespace}'):
+                break
+            if msg == '2':
+                ws.send_text('3')
+
+        # Yêu cầu thông tin
+        ws.send_text(f'42{namespace},["get-current-my-info",null]')
+
+        prefix = f'42{namespace},'
+
+        while time.time() < deadline:
+            try:
+                msg = ws.recv_text()
+            except socket.timeout:
+                if result_at and time.time() - result_at > 0.4:
+                    break
+                continue
+
+            if msg == '2':
+                ws.send_text('3')
+                continue
+            if not msg.startswith(prefix):
+                continue
+
+            body = msg[len(prefix):]
+            try:
+                arr = json.loads(body)
+            except Exception:
+                continue
+            if not isinstance(arr, list) or not arr:
+                continue
+
+            event_name = arr[0]
+            event_data = arr[1] if len(arr) > 1 else None
+
+            if event_name == 'session-info' and isinstance(event_data, dict):
+                sid = event_data.get('id')
+                if sid is not None:
+                    merged = sessions_by_id.get(sid, {})
+                    for k, v in event_data.items():
+                        if v is not None and v != []:
+                            merged[k] = v
+                    sessions_by_id[sid] = merged
+                    session_info = merged
+                else:
+                    session_info = event_data
+
+                if history_key and session_info.get('dices') and session_info.get('resultTruyenThong'):
+                    add_to_history(history_key, session_info)
+                    if result_at is None:
+                        result_at = time.time()
+
+            elif event_name == 'your-info' and isinstance(event_data, dict):
+                your_info = event_data
+
+            elif event_name == 'your-current-session-info' and isinstance(event_data, dict):
+                your_current_session = event_data
+
+            else:
+                other_events[event_name] = event_data
+
+            # Điều kiện dừng
+            if result_at:
+                have_current = (not want_current_session) or (your_current_session is not None)
+                if your_info is not None and have_current and time.time() - result_at > 0.4:
+                    break
+
+        return {
+            'success': bool(session_info is not None or your_info is not None),
+            'open': open_packet,
+            'session_info': session_info,
+            'your_info': your_info,
+            'your_current_session': your_current_session,
+            'other_events': other_events,
+        }
+    except Exception as exc:
+        return {'success': False, 'error': f'Lỗi WebSocket: {exc}'}
+    finally:
+        ws.close()
+def redeem_giftcode(access_token, jwt_token, code):
+    code = (code or '').strip().upper()
+    if not code:
+        return {'success': False, 'statusCode': 400, 'message': 'Vui lòng nhập mã code LC79.', 'error': 'Bad Request'}
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    resp = requests.post(GIFTCODE_URL, params=params, json={'code': code, 'captcha': ''}, headers=headers, timeout=15)
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'statusCode': resp.status_code, 'message': f'Phản hồi không hợp lệ ({err})', 'error': 'Invalid Response'}
+    status_code = data.get('statusCode', resp.status_code)
+    is_ok = (resp.status_code == 200 and status_code in (None, 200) and not data.get('error'))
+    return {'success': bool(is_ok), 'statusCode': status_code,
+            'message': data.get('message') or ('Nhập mã thành công!' if is_ok else 'Nhập mã thất bại.'),
+            'error': data.get('error', '' if is_ok else 'Bad Request'), 'data': data}
+def fetch_list_banks(access_token, jwt_token):
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'wlb.tele68.com'}
+    if jwt_token:
+        headers['Authorization'] = f'Bearer {jwt_token}'
+    try:
+        resp = requests.get(LIST_BANK_URL, params=params, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'error': f'Lỗi list-bank: {exc}', 'data': []}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'error': f'list-bank: {err}', 'data': []}
+    if isinstance(data, list):
+        return {'success': True, 'data': data}
+    if isinstance(data, dict):
+        for k in ('data', 'banks', 'listBank', 'bankList', 'list'):
+            if isinstance(data.get(k), list):
+                return {'success': True, 'data': data[k]}
+    return {'success': False, 'error': 'list-bank: format unknown', 'data': []}
+def fetch_linked_wallets(access_token, jwt_token):
+    if not jwt_token:
+        return {'success': False, 'error': 'Thiếu jwt_token', 'data': []}
+    params = {'type': 'bank', 'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    try:
+        resp = requests.get(WALLET_USED_URL, params=params, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'error': f'Lỗi wallet-used: {exc}', 'data': []}
+    if resp.status_code in (200, 204) and not (resp.text or '').strip():
+        return {'success': True, 'data': []}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'error': f'wallet-used: {err}', 'data': []}
+    if isinstance(data, list):
+        return {'success': True, 'data': data}
+    if isinstance(data, dict):
+        for k in ('data', 'wallets', 'walletUsed', 'list'):
+            if isinstance(data.get(k), list):
+                return {'success': True, 'data': data[k]}
+    return {'success': False, 'error': 'wallet-used: format unknown', 'data': []}
+def perform_withdraw(access_token, jwt_token, bank_type, number, name, amount, otp=''):
+    bank_type = (bank_type or '').strip().upper()
+    number = (number or '').strip()
+    name = (name or '').strip().upper()
+    otp = (otp or '').strip()
+    if not bank_type or not number or not name or not amount or int(amount) <= 0:
+        return {'success': False, 'code': 400, 'message': 'Thiếu thông tin rút tiền.', 'current_money': None}
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    payload = {'type': bank_type, 'number': number, 'name': name, 'amount': int(amount), 'otp': otp}
+    try:
+        resp = requests.post(CASHOUT_BANK_URL, params=params, json=payload, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'code': -1, 'message': f'Lỗi cash-out: {exc}', 'current_money': None, 'raw': {}}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'code': resp.status_code, 'message': f'Phản hồi không hợp lệ ({err})', 'current_money': None, 'raw': {}}
+    code = data.get('code')
+    message = data.get('message', '')
+    current_money = data.get('current_money')
+    is_ok = (resp.status_code in (200, 201) and (code is None or (isinstance(code, (int, float)) and code >= 0))
+             and not any(bad in (message or '').lower() for bad in ('chưa đủ điều kiện', 'không hợp lệ', 'thất bại', 'lỗi', 'không đủ')))
+    return {'success': bool(is_ok), 'code': code,
+            'message': message or ('Rút tiền thành công!' if is_ok else 'Rút tiền thất bại.'),
+            'current_money': current_money, 'raw': data}
+def perform_cashin(access_token, jwt_token, amount):
+    if not amount or int(amount) <= 0:
+        return {'success': False, 'code': 400, 'message': 'Số tiền nạp phải lớn hơn 0.', 'data': {}}
+    params = {'amount': int(amount), 'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    try:
+        resp = requests.get(CASHIN_BANK_URL, params=params, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'code': -1, 'message': f'Lỗi cash-in: {exc}', 'data': {}}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'code': resp.status_code, 'message': f'Phản hồi không hợp lệ ({err})', 'data': {}}
+    code = data.get('code')
+    message = data.get('message', '')
+    payload_data = data.get('data') if isinstance(data.get('data'), dict) else {}
+    is_ok = (resp.status_code in (200, 201) and (code == 0 or code is None or (isinstance(code, (int, float)) and code >= 0)) and bool(payload_data))
+    return {'success': bool(is_ok), 'code': code,
+            'message': message or ('Tạo mã QR thành công!' if is_ok else 'Tạo mã QR thất bại.'),
+            'data': payload_data, 'raw': data}
+def build_compact_vip_payload(session_record):
+    acc = session_record['account']
+    vip = session_record['vip']
+    return {
+        'trang_thai': True, 'api_version': API_VERSION,
+        'tai_khoan': acc.get('nickname', ''),
+        'so_du_vin': acc.get('vinTotal', 0), 'so_du_xu': acc.get('xuTotal', 0),
+        'vip_hien_tai': vip.get('level', 1), 'vip_tiep_theo': vip.get('nextLevel', 1),
+        'moc_vip_hien_tai': vip.get('currentFloor', 0),
+        'diem_vippoint': vip.get('point', 0), 'diem_doi_thuong': vip.get('pointExchangeable', 0),
+        'diem_can_len_vip': vip.get('pointsNeeded', 0), 'moc_vip_tiep_theo': vip.get('nextTarget', 0),
+        'tien_do_phan_tram': vip.get('progressPercent', 0),
+        'access_token': session_record['tokens'].get('accessToken', ''),
+        'jwt_token': session_record['tokens'].get('jwtToken', ''),
+    }
+def get_session_by_token():
+    token = (request.args.get('token') or request.headers.get('X-HDX-Token') or '').strip()
+    if not token:
+        return None, (jsonify({'trang_thai': False, 'loi': 'Thieu tham so token', 'success': False}), 400)
+    record = SESSION_STORE.get(token)
+    if not record:
+        return None, (jsonify({'trang_thai': False, 'loi': 'Token khong hop le hoac het phien', 'success': False}), 401)
+    return record, None
+def build_tx_latest_payload(key):
+    latest_h = get_latest_result(key)
+    if not latest_h:
+        return {
+            'phien': None,
+            'xuc_xac_1': 0, 'xuc_xac_2': 0, 'xuc_xac_3': 0,
+            'tong': 0, 'ket_qua': '',
+            'tongsonguoidatxiu': 0, 'tongsonguoidattai': 0,
+        }
+    d = latest_h.get('dices') if isinstance(latest_h.get('dices'), list) else []
+    d1 = int(d[0]) if len(d) > 0 and isinstance(d[0], (int, float)) else 0
+    d2 = int(d[1]) if len(d) > 1 and isinstance(d[1], (int, float)) else 0
+    d3 = int(d[2]) if len(d) > 2 and isinstance(d[2], (int, float)) else 0
+    tong = d1 + d2 + d3
+    raw = str(latest_h.get('resultTruyenThong') or '').upper()
+    kq = 'TÀI' if raw == 'TAI' else ('XỈU' if raw == 'XIU' else raw)
+    return {
+        'phien': latest_h.get('id'),
+        'xuc_xac_1': d1, 'xuc_xac_2': d2, 'xuc_xac_3': d3,
+        'tong': tong, 'ket_qua': kq,
+        'tongsonguoidatxiu': int(latest_h.get('tongsonguoidatxiu', 0) or 0),
+        'tongsonguoidattai': int(latest_h.get('tongsonguoidattai', 0) or 0),
+    }
