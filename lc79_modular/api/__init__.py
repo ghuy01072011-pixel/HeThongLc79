@@ -1,2 +1,0 @@
-from . import api_login, api_restore, hdx_lc79_me, hdx_lc79_login, hdx_lc79_jwt, hdx_lc79_vippoint, hdx_lc79_giftcode, hdx_lc79_banks, hdx_lc79_wallets, hdx_lc79_withdraw, hdx_lc79_cashin, hdx_lc79_taixiu, hdx_lc79_taixiumd5
-BLUEPRINTS = [api_login.bp, api_restore.bp, hdx_lc79_me.bp, hdx_lc79_login.bp, hdx_lc79_jwt.bp, hdx_lc79_vippoint.bp, hdx_lc79_giftcode.bp, hdx_lc79_banks.bp, hdx_lc79_wallets.bp, hdx_lc79_withdraw.bp, hdx_lc79_cashin.bp, hdx_lc79_taixiu.bp, hdx_lc79_taixiumd5.bp]
