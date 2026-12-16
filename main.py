@@ -11,7 +11,7 @@ import requests
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
-API_VERSION = '2.0'
+API_VERSION = '2.1'
 
 LOGIN_URL = 'https://apifo88daigia.tele68.com/api'
 AUTH_LOGIN_URL = 'https://wlb.tele68.com/v1/lobby/auth/login?cp=R&cl=R&pf=ios&at='
@@ -212,7 +212,22 @@ def parse_json_safe(resp):
         return None, f'Non-JSON response (status={resp.status_code}): {text[:160]}'
 
 
-# ---------------- HISTORY (lưu phiên + kết quả + xúc xắc) ----------------
+# ---------------- BET COUNTS + HISTORY ----------------
+
+def compute_bet_counts(bets):
+    tai = 0
+    xiu = 0
+    if isinstance(bets, list):
+        for b in bets:
+            if not isinstance(b, dict):
+                continue
+            t = str(b.get('type') or '').upper()
+            if t == 'TAI':
+                tai += 1
+            elif t == 'XIU':
+                xiu += 1
+    return {'tai': tai, 'xiu': xiu}
+
 
 def add_to_history(key, session_dict):
     if not isinstance(session_dict, dict):
@@ -222,16 +237,26 @@ def add_to_history(key, session_dict):
         return
     hist = HISTORY_STORE.setdefault(key, [])
     now = int(time.time())
+    bets = session_dict.get('bets') if isinstance(session_dict.get('bets'), list) else None
+    counts = compute_bet_counts(bets) if bets else None
+
     for item in hist:
         if item.get('id') == sid:
             for k, v in session_dict.items():
                 if v is not None and v != []:
                     item[k] = v
+            if counts:
+                item['tongsonguoidattai'] = counts['tai']
+                item['tongsonguoidatxiu'] = counts['xiu']
             if not item.get('thoi_gian'):
                 item['thoi_gian'] = now
             return
+
     entry = dict(session_dict)
     entry.setdefault('thoi_gian', now)
+    if counts:
+        entry['tongsonguoidattai'] = counts['tai']
+        entry['tongsonguoidatxiu'] = counts['xiu']
     hist.insert(0, entry)
     if len(hist) > 50:
         del hist[50:]
@@ -253,8 +278,17 @@ def serialize_history(key, limit=20):
             'ket_qua_vn': vn,
             'jackpot': bool(h.get('isWinJackpot', False)),
             'thoi_gian': h.get('thoi_gian', 0),
+            'tongsonguoidattai': int(h.get('tongsonguoidattai', 0) or 0),
+            'tongsonguoidatxiu': int(h.get('tongsonguoidatxiu', 0) or 0),
         })
     return out
+
+
+def get_latest_result(key):
+    for h in HISTORY_STORE.get(key, []):
+        if h.get('dices') and h.get('resultTruyenThong'):
+            return h
+    return None
 
 
 # ---------------- MINI WEBSOCKET ----------------
@@ -365,27 +399,33 @@ class MiniWebSocket:
         self.sock = None
 
 
-# ---------------- SOCKET FETCH (grace 0.7s + history) ----------------
+# ---------------- SOCKET FETCH (giữ socket đủ lâu để bắt AWARDING) ----------------
 
-def fetch_socket_game_info(host, path, origin, namespace, jwt_token, timeout=8.0,
-                            want_current_session=False, history_key=None):
+def fetch_socket_game_info(host, path, origin, namespace, jwt_token,
+                            max_wait=15.0, want_current_session=False, history_key=None):
     if not jwt_token:
         return {'success': False, 'error': 'Thiếu JWT token'}
 
-    ws = MiniWebSocket(host, path, origin, timeout=timeout)
+    ws = MiniWebSocket(host, path, origin, timeout=max_wait)
     sessions_by_id = {}
     session_info = None
     your_info = None
     your_current_session = None
     other_events = {}
     open_packet = None
+    result_at = None
 
-    deadline = time.time() + timeout
+    deadline = time.time() + max_wait
     try:
         ws.connect()
+        ws.sock.settimeout(0.5)
 
+        # Engine.IO open packet
         while time.time() < deadline:
-            msg = ws.recv_text()
+            try:
+                msg = ws.recv_text()
+            except socket.timeout:
+                continue
             if msg.startswith('0'):
                 try:
                     open_packet = json.loads(msg[1:])
@@ -393,27 +433,33 @@ def fetch_socket_game_info(host, path, origin, namespace, jwt_token, timeout=8.0
                     open_packet = {'raw': msg[1:]}
                 break
 
+        # Auth namespace
         auth_payload = json.dumps({'token': jwt_token}, separators=(',', ':'))
         ws.send_text(f'40{namespace},{auth_payload}')
 
+        # Chờ connected
         while time.time() < deadline:
-            msg = ws.recv_text()
+            try:
+                msg = ws.recv_text()
+            except socket.timeout:
+                continue
             if msg.startswith(f'40{namespace}'):
                 break
             if msg == '2':
                 ws.send_text('3')
 
+        # Yêu cầu thông tin
         ws.send_text(f'42{namespace},["get-current-my-info",null]')
 
         prefix = f'42{namespace},'
-        got_basic = False
-        grace_until = None
 
         while time.time() < deadline:
             try:
                 msg = ws.recv_text()
             except socket.timeout:
-                break
+                if result_at and time.time() - result_at > 0.4:
+                    break
+                continue
 
             if msg == '2':
                 ws.send_text('3')
@@ -435,40 +481,34 @@ def fetch_socket_game_info(host, path, origin, namespace, jwt_token, timeout=8.0
             if event_name == 'session-info' and isinstance(event_data, dict):
                 sid = event_data.get('id')
                 if sid is not None:
-                    merged_s = sessions_by_id.get(sid, {})
+                    merged = sessions_by_id.get(sid, {})
                     for k, v in event_data.items():
                         if v is not None and v != []:
-                            merged_s[k] = v
-                    sessions_by_id[sid] = merged_s
-                    session_info = merged_s
+                            merged[k] = v
+                    sessions_by_id[sid] = merged
+                    session_info = merged
                 else:
                     session_info = event_data
 
                 if history_key and session_info.get('dices') and session_info.get('resultTruyenThong'):
                     add_to_history(history_key, session_info)
+                    if result_at is None:
+                        result_at = time.time()
 
             elif event_name == 'your-info' and isinstance(event_data, dict):
                 your_info = event_data
+
             elif event_name == 'your-current-session-info' and isinstance(event_data, dict):
                 your_current_session = event_data
+
             else:
                 other_events[event_name] = event_data
 
-            if session_info is not None and your_info is not None and (not want_current_session or your_current_session is not None):
-                if not got_basic:
-                    got_basic = True
-                    if session_info.get('dices') and session_info.get('resultTruyenThong'):
-                        break
-                    grace_until = time.time() + 0.7
-                    try:
-                        ws.sock.settimeout(0.7)
-                    except Exception:
-                        pass
-                elif session_info.get('dices') and session_info.get('resultTruyenThong'):
+            # Điều kiện dừng
+            if result_at:
+                have_current = (not want_current_session) or (your_current_session is not None)
+                if your_info is not None and have_current and time.time() - result_at > 0.4:
                     break
-
-            if grace_until is not None and time.time() >= grace_until:
-                break
 
         return {
             'success': bool(session_info is not None or your_info is not None),
@@ -622,6 +662,31 @@ def get_session_by_token():
     if not record:
         return None, (jsonify({'trang_thai': False, 'loi': 'Token khong hop le hoac het phien', 'success': False}), 401)
     return record, None
+
+
+def build_tx_latest_payload(key):
+    latest_h = get_latest_result(key)
+    if not latest_h:
+        return {
+            'phien': None,
+            'xuc_xac_1': 0, 'xuc_xac_2': 0, 'xuc_xac_3': 0,
+            'tong': 0, 'ket_qua': '',
+            'tongsonguoidatxiu': 0, 'tongsonguoidattai': 0,
+        }
+    d = latest_h.get('dices') if isinstance(latest_h.get('dices'), list) else []
+    d1 = int(d[0]) if len(d) > 0 and isinstance(d[0], (int, float)) else 0
+    d2 = int(d[1]) if len(d) > 1 and isinstance(d[1], (int, float)) else 0
+    d3 = int(d[2]) if len(d) > 2 and isinstance(d[2], (int, float)) else 0
+    tong = d1 + d2 + d3
+    raw = str(latest_h.get('resultTruyenThong') or '').upper()
+    kq = 'TÀI' if raw == 'TAI' else ('XỈU' if raw == 'XIU' else raw)
+    return {
+        'phien': latest_h.get('id'),
+        'xuc_xac_1': d1, 'xuc_xac_2': d2, 'xuc_xac_3': d3,
+        'tong': tong, 'ket_qua': kq,
+        'tongsonguoidatxiu': int(latest_h.get('tongsonguoidatxiu', 0) or 0),
+        'tongsonguoidattai': int(latest_h.get('tongsonguoidattai', 0) or 0),
+    }
 
 
 # ---------------- ROUTES ----------------
@@ -903,30 +968,26 @@ def hdx_lc79_taixiu():
     record, err = get_session_by_token()
     if err:
         return err
-    timeout = 8.0
+    max_wait = 15.0
     try:
-        timeout = max(2.0, min(float(request.args.get('timeout') or 8.0), 15.0))
+        max_wait = max(3.0, min(float(request.args.get('timeout') or 15.0), 20.0))
     except (TypeError, ValueError):
-        timeout = 8.0
+        max_wait = 15.0
+
     res = fetch_socket_game_info(TX_WS_HOST, TX_WS_PATH, TX_WS_ORIGIN, TX_NAMESPACE,
-                                 record['tokens']['jwtToken'], timeout=timeout,
+                                 record['tokens']['jwtToken'], max_wait=max_wait,
                                  want_current_session=False, history_key='tx')
     if not res.get('success'):
         return jsonify({'trang_thai': False, 'api_version': API_VERSION,
                         'loi': res.get('error', 'Không lấy được phiên TX')}), 502
+
     si = res.get('session_info') or {}
     yi = res.get('your_info') or {}
+
     dices = si.get('dices') if isinstance(si.get('dices'), list) else []
     dice_sum = sum(int(x) for x in dices if isinstance(x, (int, float)))
     raw_result = str(si.get('resultTruyenThong') or '').upper()
     ket_qua_vn = 'TÀI' if raw_result == 'TAI' else ('XỈU' if raw_result == 'XIU' else raw_result)
-
-    if si.get('id') is not None and dices and raw_result:
-        add_to_history('tx', {
-            'id': si.get('id'), 'dices': dices,
-            'resultTruyenThong': raw_result,
-            'isWinJackpot': bool(si.get('isWinJackpot', False)),
-        })
 
     bets = si.get('bets') if isinstance(si.get('bets'), list) else []
     tong_tai = 0
@@ -940,23 +1001,44 @@ def hdx_lc79_taixiu():
             tong_tai += int(amt)
         elif btype == 'XIU':
             tong_xiu += int(amt)
+    counts = compute_bet_counts(bets)
+
+    latest = build_tx_latest_payload('tx')
 
     payload = {
         'trang_thai': True, 'api_version': API_VERSION,
-        'phien': {
-            'id': si.get('id'), 'xuc_xac': dices, 'tong_xuc_xac': dice_sum,
-            'ket_qua': raw_result, 'ket_qua_vn': ket_qua_vn,
+        # === YÊU CẦU MỚI: top-level phiên mới nhất đã có kết quả ===
+        'phien': latest['phien'],
+        'xuc_xac_1': latest['xuc_xac_1'],
+        'xuc_xac_2': latest['xuc_xac_2'],
+        'xuc_xac_3': latest['xuc_xac_3'],
+        'tong': latest['tong'],
+        'ket_qua': latest['ket_qua'],
+        'tongsonguoidatxiu': latest['tongsonguoidatxiu'],
+        'tongsonguoidattai': latest['tongsonguoidattai'],
+        # === Phiên hiện tại ===
+        'phien_hien_tai': {
+            'id': si.get('id'),
+            'xuc_xac': dices,
+            'tong_xuc_xac': dice_sum,
+            'ket_qua': raw_result,
+            'ket_qua_vn': ket_qua_vn,
             'trang_thai_phien': si.get('state', ''),
             'jackpot': bool(si.get('isWinJackpot', False)),
             'settled_balance': si.get('settledBalance', 0),
             'so_nguoi_dat': len(bets),
-            'tong_dat_tai': tong_tai, 'tong_dat_xiu': tong_xiu,
+            'tongsonguoidattai': counts['tai'],
+            'tongsonguoidatxiu': counts['xiu'],
+            'tong_dat_tai': tong_tai,
+            'tong_dat_xiu': tong_xiu,
             'tong_cuoc': tong_tai + tong_xiu,
         },
-        'tai_khoan': {'balance': yi.get('balance', 0),
-                      'nickname': yi.get('nickname', record['account'].get('nickname', '')),
-                      'avatar': yi.get('avatar', 0)},
-        'lich_su': serialize_history('tx', 20),
+        'tai_khoan': {
+            'balance': yi.get('balance', 0),
+            'nickname': yi.get('nickname', record['account'].get('nickname', '')),
+            'avatar': yi.get('avatar', 0),
+        },
+        'lich_su': serialize_history('tx', 30),
     }
     return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
                               status=200, mimetype='application/json; charset=utf-8')
@@ -969,17 +1051,19 @@ def hdx_lc79_taixiumd5():
     record, err = get_session_by_token()
     if err:
         return err
-    timeout = 8.0
+    max_wait = 15.0
     try:
-        timeout = max(2.0, min(float(request.args.get('timeout') or 8.0), 15.0))
+        max_wait = max(3.0, min(float(request.args.get('timeout') or 15.0), 20.0))
     except (TypeError, ValueError):
-        timeout = 8.0
+        max_wait = 15.0
+
     res = fetch_socket_game_info(TXMD5_WS_HOST, TXMD5_WS_PATH, TXMD5_WS_ORIGIN, TXMD5_NAMESPACE,
-                                 record['tokens']['jwtToken'], timeout=timeout,
+                                 record['tokens']['jwtToken'], max_wait=max_wait,
                                  want_current_session=True, history_key='txmd5')
     if not res.get('success'):
         return jsonify({'trang_thai': False, 'api_version': API_VERSION,
                         'loi': res.get('error', 'Không lấy được phiên TXMD5')}), 502
+
     si = res.get('session_info') or {}
     yi = res.get('your_info') or {}
     cs = res.get('your_current_session') or {}
@@ -988,13 +1072,6 @@ def hdx_lc79_taixiumd5():
     dice_sum = sum(int(x) for x in dices if isinstance(x, (int, float)))
     raw_result = str(si.get('resultTruyenThong') or '').upper()
     ket_qua_vn = 'TÀI' if raw_result == 'TAI' else ('XỈU' if raw_result == 'XIU' else raw_result)
-
-    if si.get('id') is not None and dices and raw_result:
-        add_to_history('txmd5', {
-            'id': si.get('id'), 'dices': dices,
-            'resultTruyenThong': raw_result,
-            'isWinJackpot': bool(si.get('isWinJackpot', False)),
-        })
 
     bets = si.get('bets') if isinstance(si.get('bets'), list) else []
     tong_tai = 0
@@ -1015,10 +1092,23 @@ def hdx_lc79_taixiumd5():
         if len(top_bets) < 5:
             top_bets.append({'nickname': b.get('nickname', ''), 'type': btype, 'amount': amt})
     top_bets.sort(key=lambda x: -x['amount'])
+    counts = compute_bet_counts(bets)
+
+    latest = build_tx_latest_payload('txmd5')
 
     payload = {
         'trang_thai': True, 'api_version': API_VERSION,
-        'phien': {
+        # === YÊU CẦU MỚI ===
+        'phien': latest['phien'],
+        'xuc_xac_1': latest['xuc_xac_1'],
+        'xuc_xac_2': latest['xuc_xac_2'],
+        'xuc_xac_3': latest['xuc_xac_3'],
+        'tong': latest['tong'],
+        'ket_qua': latest['ket_qua'],
+        'tongsonguoidatxiu': latest['tongsonguoidatxiu'],
+        'tongsonguoidattai': latest['tongsonguoidattai'],
+        # === Phiên hiện tại ===
+        'phien_hien_tai': {
             'id': si.get('id'),
             'trang_thai_phien': si.get('state', ''),
             'md5': si.get('md5', ''),
@@ -1030,15 +1120,19 @@ def hdx_lc79_taixiumd5():
             'jackpot': bool(si.get('isWinJackpot', False)),
             'settled_balance': si.get('settledBalance', 0),
             'so_nguoi_dat': len(bets),
+            'tongsonguoidattai': counts['tai'],
+            'tongsonguoidatxiu': counts['xiu'],
             'tong_dat_tai': tong_tai,
             'tong_dat_xiu': tong_xiu,
             'tong_cuoc': tong_tai + tong_xiu,
             'cuoc_lon_nhat': max_bet,
             'top_cuoc': top_bets,
         },
-        'tai_khoan': {'balance': yi.get('balance', 0),
-                      'nickname': yi.get('nickname', record['account'].get('nickname', '')),
-                      'avatar': yi.get('avatar', 0)},
+        'tai_khoan': {
+            'balance': yi.get('balance', 0),
+            'nickname': yi.get('nickname', record['account'].get('nickname', '')),
+            'avatar': yi.get('avatar', 0),
+        },
         'phien_cua_ban': {
             'sessionId': cs.get('sessionId', si.get('id')),
             'betAmount': cs.get('betAmount', 0),
@@ -1050,7 +1144,7 @@ def hdx_lc79_taixiumd5():
             'streakLength': cs.get('streakLength', 0),
             'dices': cs.get('dices'),
         },
-        'lich_su': serialize_history('txmd5', 20),
+        'lich_su': serialize_history('txmd5', 30),
     }
     return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
                               status=200, mimetype='application/json; charset=utf-8')
