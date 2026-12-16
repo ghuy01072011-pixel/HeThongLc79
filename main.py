@@ -1,668 +1,1174 @@
-import asyncio
+import base64
+import hashlib
 import json
 import os
-import subprocess
-import sys
+import secrets
+import socket
+import ssl
+import struct
+import time
 import requests
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
-import uvicorn
+from flask import Flask, jsonify, request, send_from_directory
+from flask_cors import CORS
 
-app = FastAPI(title="HuyDaiXu Code X - All-in-One Mobile IDE")
+API_VERSION = '2.0'
 
-# Cấu hình API mặc định
-DEFAULT_BASE_URL = "https://codex.fosta.app/v1"
-DEFAULT_API_KEY = "sk-00eab046c62fd5b2-qjicy8ms7cgqorb0-89617763"
+LOGIN_URL = 'https://apifo88daigia.tele68.com/api'
+AUTH_LOGIN_URL = 'https://wlb.tele68.com/v1/lobby/auth/login?cp=R&cl=R&pf=ios&at='
+VIPPOINT_URL = 'https://wlb.tele68.com/v1/lobby/vippoint'
+GIFTCODE_URL = 'https://gameapi.tele68.com/v1/giftcode/redemption'
+LIST_BANK_URL = 'https://wlb.tele68.com/v1/lobby/payment-info/list-bank/cashout'
+WALLET_USED_URL = 'https://gameapi.tele68.com/v1/payment-app/wallet-used'
+CASHOUT_BANK_URL = 'https://gameapi.tele68.com/v1/payment-app/cash-out/bank'
+CASHIN_BANK_URL = 'https://gameapi.tele68.com/v1/payment-app/cash-in/bank'
 
-# Port & Auto-Ping cấu hình qua biến môi trường
-PORT = int(os.environ.get("PORT", "8000"))
-PING_INTERVAL = int(os.environ.get("PING_INTERVAL", "240"))  # giây (mặc định 4 phút)
-KEEPALIVE_URL = (
-    os.environ.get("KEEPALIVE_URL")
-    or os.environ.get("RENDER_EXTERNAL_URL")
-    or ""
-).strip().rstrip("/")
+TX_WS_HOST = 'wtx.tele68.com'
+TX_WS_PATH = '/tx/?EIO=4&transport=websocket'
+TX_WS_ORIGIN = 'https://wtx.tele68.com'
+TX_NAMESPACE = '/tx'
 
-# Thư mục workspace lưu trữ file thực tế của dự án
-WORKSPACE_DIR = os.path.join(os.getcwd(), "hdx_workspace")
-os.makedirs(WORKSPACE_DIR, exist_ok=True)
+TXMD5_WS_HOST = 'wtxmd52.tele68.com'
+TXMD5_WS_PATH = '/txmd5/?EIO=4&transport=websocket'
+TXMD5_WS_ORIGIN = 'https://wtxmd52.tele68.com'
+TXMD5_NAMESPACE = '/txmd5'
 
-# Tạo sẵn các file mẫu nếu thư mục trống
-SAMPLE_FILES = {
-    "demo.py": 'print("🚀 [Python] HuyDaiXu Code X chạy thành công!")\nfor i in range(1, 4):\n    print(f" -> Tiến trình xử lý #{i}: OK")',
-    "app.js": 'console.log("⚡ [Node.js] HuyDaiXu Code X Engine Ready!");\nconsole.log("Node version:", process.version);',
-    "index.php": '<?php\necho "🐘 [PHP] HuyDaiXu Code X Server Active!\\n";\necho "Thời gian hệ thống: " . date("H:i:s d/m/Y");\n?>',
-    "web.html": '<!DOCTYPE html>\n<html><body style="background:#090d16;color:#22d3ee;font-family:sans-serif;text-align:center;padding:30px;"><h2>🌐 HuyDaiXu Web Preview</h2><p>Chạy trực tiếp trên Localhost!</p></body></html>'
+TX_BASIC_AUTH = 'KG51bGwpOihudWxsKQ=='
+
+DEFAULT_RANKS = [0, 10, 50, 100, 500, 1000, 5000, 15000, 50000]
+
+COMMON_HEADERS = {
+    'User-Agent': 'Brothers/0 CFNetwork/3896.100.1.2.1 Darwin/27.0.0',
+    'Accept': '*/*',
+    'Accept-Language': 'vi-VN,vi;q=0.9',
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Accept-Encoding': 'gzip, deflate',
 }
-for fname, fcontent in SAMPLE_FILES.items():
-    fpath = os.path.join(WORKSPACE_DIR, fname)
-    if not os.path.exists(fpath):
-        with open(fpath, "w", encoding="utf-8") as f:
-            f.write(fcontent)
 
-HTML_UI = r"""<!DOCTYPE html>
-<html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>HuyDaiXu Code X</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
-        body, html {
-            margin: 0; padding: 0; width: 100%; height: 100%;
-            background: #060911; color: #e2e8f0;
-            font-family: 'Inter', sans-serif; overflow: hidden;
-            touch-action: pan-x pan-y;
-        }
-        .mono { font-family: 'JetBrains Mono', monospace; user-select: text; }
-        .selectable { user-select: text; }
-        ::-webkit-scrollbar { width: 3px; height: 3px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
-        ::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
+app = Flask(__name__, static_folder='.')
+CORS(app)
 
-        /* Ép giao diện xoay ngang tối ưu cho điện thoại */
-        #rotate-lock { display: none; }
-        @media screen and (orientation: portrait) and (max-width: 768px) {
-            #rotate-lock { display: flex; }
-            #ide-root { display: none; }
-        }
-        .glass-header {
-            background: linear-gradient(90deg, #0b1120 0%, #0f172a 50%, #0b1120 100%);
-            border-bottom: 1px solid rgba(34, 211, 238, 0.25);
-        }
-        .pane-head {
-            background: #0c1220;
-            border-bottom: 1px solid #1e293b;
-        }
-    </style>
-</head>
-<body>
-
-    <!-- Màn hình nhắc xoay ngang trên Mobile -->
-    <div id="rotate-lock" class="fixed inset-0 z-50 bg-[#060911] flex-col items-center justify-center p-5 text-center">
-        <div class="w-14 h-14 mb-3 rounded-2xl bg-cyan-500/10 border border-cyan-400/40 flex items-center justify-center text-cyan-400 animate-pulse">
-            <i class="fa-solid fa-mobile-screen text-2xl rotate-90"></i>
-        </div>
-        <div class="text-sm font-bold tracking-wider text-cyan-400 uppercase">HuyDaiXu Code X</div>
-        <p class="text-[11px] text-slate-400 mt-1.5 max-w-[240px]">Xoay ngang điện thoại để mở không gian làm việc 3 khung siêu gọn.</p>
-    </div>
-
-    <!-- Giao diện chính 3 cột -->
-    <div id="ide-root" class="flex flex-col w-screen h-screen overflow-hidden">
-
-        <!-- Top Bar siêu gọn -->
-        <header class="h-8 glass-header px-2.5 flex items-center justify-between shrink-0">
-            <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
-                <span class="font-bold text-[11px] tracking-wider text-white">HUYDAIXU <span class="text-cyan-400">CODE X</span></span>
-                <span id="usage-badge" onclick="checkUsage()" class="cursor-pointer text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 mono" title="Bấm kiểm tra số dư key">
-                    <i class="fa-solid fa-bolt mr-0.5"></i>Key Active
-                </span>
-                <span id="ping-badge" onclick="pingNow()" class="cursor-pointer text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 mono" title="Bấm ping giữ web sống ngay">
-                    <i class="fa-solid fa-heart-pulse mr-0.5"></i>AutoPing
-                </span>
-            </div>
-
-            <!-- Chọn Model thực tế từ codex.fosta.app -->
-            <div class="flex items-center gap-1.5">
-                <select id="model-select" class="bg-[#0f172a] border border-slate-700 text-cyan-300 text-[10px] mono rounded px-1.5 py-0.5 focus:outline-none focus:border-cyan-400">
-                    <option value="gpt-6-luna">gpt-6-luna (×0.5 | 272K)</option>
-                    <option value="gpt-6.2-sol">gpt-6.2-sol (×1 | 500K)</option>
-                    <option value="gpt-6.3-astra" selected>gpt-6.3-astra (×2 | 272K)</option>
-                    <option value="gpt-6.2-astra">gpt-6.2-astra (×2 | Mạnh nhất)</option>
-                    <option value="claude-sonnet-5">claude-sonnet-5 (×2 | Beta)</option>
-                    <option value="claude-opus-5-5">claude-opus-5-5 (×4 | Beta)</option>
-                    <option value="claude-fable-5-1">claude-fable-5-1 (Beta)</option>
-                </select>
-
-                <button onclick="runCurrentFile()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[10px] px-2 py-0.5 rounded flex items-center gap-1 transition">
-                    <i class="fa-solid fa-play text-[8px]"></i> Run
-                </button>
-                <button onclick="togglePreviewModal()" id="btn-preview" class="hidden bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-[10px] px-2 py-0.5 rounded">
-                    <i class="fa-solid fa-globe"></i> Web
-                </button>
-            </div>
-        </header>
-
-        <!-- 3 Khung làm việc -->
-        <main class="flex-1 flex flex-row w-full h-[calc(100vh-32px)] overflow-hidden">
-
-            <!-- Ô 1: Cấu trúc File (22%) -->
-            <section class="w-[22%] h-full bg-[#090e1a] border-r border-slate-800/90 flex flex-col">
-                <div class="h-6 px-2 pane-head flex items-center justify-between shrink-0">
-                    <span class="text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                        <i class="fa-solid fa-folder-tree text-cyan-400 mr-1"></i>Files
-                    </span>
-                    <div class="flex items-center gap-1.5">
-                        <button onclick="loadFiles()" class="text-slate-400 hover:text-cyan-400 text-[10px]" title="Làm mới"><i class="fa-solid fa-rotate"></i></button>
-                        <button onclick="createNewFile()" class="text-slate-400 hover:text-emerald-400 text-[10px]" title="Tạo file mới"><i class="fa-solid fa-plus"></i></button>
-                    </div>
-                </div>
-                <div id="file-list" class="flex-1 overflow-y-auto p-1 space-y-0.5 mono text-[10px]">
-                    <!-- Danh sách file load từ server -->
-                </div>
-            </section>
-
-            <!-- Ô 2: Terminal & Code Runner (38%) -->
-            <section class="w-[38%] h-full bg-[#05080f] border-r border-slate-800/90 flex flex-col">
-                <div class="h-6 px-2 pane-head flex items-center justify-between shrink-0">
-                    <div class="flex items-center gap-1.5 truncate">
-                        <span class="text-[9px] font-bold uppercase tracking-wider text-emerald-400"><i class="fa-solid fa-terminal mr-1"></i>Terminal</span>
-                        <span id="current-file-label" class="text-[9px] text-slate-400 mono truncate">demo.py</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <button onclick="editCurrentFile()" class="text-[9px] text-amber-400 hover:underline mono" title="Sửa nhanh code">Edit</button>
-                        <button onclick="clearTerm()" class="text-slate-400 hover:text-rose-400 text-[10px]" title="Xóa màn hình"><i class="fa-solid fa-trash-can"></i></button>
-                    </div>
-                </div>
-
-                <!-- Màn hình Terminal / Editor -->
-                <div id="terminal-box" class="flex-1 overflow-y-auto p-2 mono text-[10px] leading-relaxed space-y-1 text-slate-300 selectable">
-                    <div class="text-cyan-400">HuyDaiXu Code X Localhost Runner [Py / Node / PHP / HTML]</div>
-                    <div class="text-slate-500">Chọn file bên trái và bấm <span class="text-emerald-400">Run</span> hoặc nhập lệnh shell bên dưới.</div>
-                </div>
-
-                <!-- Trình sửa code nhanh ẩn/hiện -->
-                <div id="quick-editor" class="hidden flex-1 flex flex-col bg-[#080c17]">
-                    <textarea id="editor-textarea" class="flex-1 w-full bg-transparent p-2 mono text-[10px] text-cyan-200 focus:outline-none resize-none selectable"></textarea>
-                    <div class="h-6 bg-[#0f172a] px-2 flex items-center justify-end gap-2 border-t border-slate-800">
-                        <button onclick="closeEditor()" class="text-[9px] text-slate-400">Hủy</button>
-                        <button onclick="saveEditedFile()" class="bg-cyan-500 text-slate-950 font-bold text-[9px] px-2 py-0.5 rounded">Lưu & Đóng</button>
-                    </div>
-                </div>
-
-                <!-- Dòng nhập lệnh Shell thực tế -->
-                <form onsubmit="execShell(event)" class="h-7 bg-[#090e1a] border-t border-slate-800 px-2 flex items-center gap-1 shrink-0">
-                    <span class="text-emerald-400 mono text-[10px] font-bold">$</span>
-                    <input id="shell-input" type="text" placeholder="python demo.py | node app.js | php index.php..." autocomplete="off"
-                        class="w-full bg-transparent text-[10px] mono text-white focus:outline-none placeholder-slate-600">
-                </form>
-            </section>
-
-            <!-- Ô 3: Chat Bot AI Codex Fosta (40%) -->
-            <section class="w-[40%] h-full bg-[#0b101d] flex flex-col">
-                <div class="h-6 px-2 pane-head flex items-center justify-between shrink-0">
-                    <span class="text-[9px] font-bold uppercase tracking-wider text-cyan-400">
-                        <i class="fa-solid fa-microchip mr-1"></i>Codex AI Chat
-                    </span>
-                    <span id="ai-status" class="text-[9px] text-slate-500 mono">Ready</span>
-                </div>
-
-                <!-- Khung tin nhắn -->
-                <div id="chat-box" class="flex-1 overflow-y-auto p-2 space-y-2 text-[11px] selectable">
-                    <div class="bg-[#11192c] border border-cyan-500/20 rounded-lg p-2">
-                        <div class="text-[9px] font-bold text-cyan-400 mb-0.5">HuyDaiXu Code X</div>
-                        <p class="text-slate-300 text-[10px] leading-snug">
-                            Đã kết nối API <span class="text-cyan-300 mono">codex.fosta.app</span>. Yêu cầu viết code Python, Node, PHP hoặc HTML — hệ thống sẽ tự động lưu file và chạy thử ngay!
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Ô nhập liệu -->
-                <form onsubmit="sendChat(event)" class="p-1.5 bg-[#090e1a] border-t border-slate-800 flex items-center gap-1 shrink-0">
-                    <input id="chat-input" type="text" placeholder="Nhắn AI viết code..." autocomplete="off"
-                        class="flex-1 bg-[#11192c] border border-slate-700/80 focus:border-cyan-400 rounded px-2 py-1 text-[10px] text-white focus:outline-none placeholder-slate-500">
-                    <button type="submit" id="send-btn" class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-2.5 py-1 rounded text-[10px] transition shrink-0">
-                        <i class="fa-solid fa-paper-plane"></i>
-                    </button>
-                </form>
-            </section>
-        </main>
-    </div>
-
-    <!-- Modal xem trước HTML trực tiếp -->
-    <div id="html-modal" class="hidden fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-3">
-        <div class="w-full h-full bg-[#0f172a] border border-cyan-500/40 rounded-lg flex flex-col overflow-hidden">
-            <div class="h-7 bg-[#090e1a] px-3 flex items-center justify-between border-b border-slate-800">
-                <span class="text-[10px] font-bold text-cyan-400 mono"><i class="fa-solid fa-globe mr-1"></i>Localhost Web Preview</span>
-                <button onclick="togglePreviewModal()" class="text-rose-400 text-xs font-bold px-2">✕ Đóng</button>
-            </div>
-            <iframe id="html-frame" class="w-full flex-1 bg-white"></iframe>
-        </div>
-    </div>
-
-    <script>
-        // Khóa zoom cảm ứng trên thiết bị di động
-        document.addEventListener('gesturestart', e => e.preventDefault());
-        document.addEventListener('touchmove', e => { if (e.scale !== 1) e.preventDefault(); }, { passive: false });
-
-        let activeFile = 'demo.py';
-        let chatHistory = [
-            { role: "system", content: "Bạn là HuyDaiXu Code X, trợ lý lập trình chuyên nghiệp. Khi người dùng yêu cầu viết code, hãy trả lời ngắn gọn kèm block code chuẩn ```ngon_ngu\\n...\\n``` và ghi rõ tên file gợi ý dạng [FILE: ten_file.ext] ở đầu câu trả lời." }
-        ];
-
-        function logTerm(text, cls = 'text-slate-300') {
-            const box = document.getElementById('terminal-box');
-            const div = document.createElement('div');
-            div.className = cls + ' whitespace-pre-wrap break-words';
-            div.textContent = text;
-            box.appendChild(div);
-            box.scrollTop = box.scrollHeight;
-        }
-
-        function clearTerm() {
-            document.getElementById('terminal-box').innerHTML = '';
-        }
-
-        async function loadFiles() {
-            const res = await fetch('/api/files');
-            const data = await res.json();
-            const list = document.getElementById('file-list');
-            list.innerHTML = '';
-            data.files.forEach(f => {
-                const isAct = f === activeFile;
-                let icon = 'fa-regular fa-file-code text-slate-400';
-                if (f.endsWith('.py')) icon = 'fa-brands fa-python text-sky-400';
-                else if (f.endsWith('.js')) icon = 'fa-brands fa-js text-yellow-400';
-                else if (f.endsWith('.php')) icon = 'fa-brands fa-php text-indigo-400';
-                else if (f.endsWith('.html')) icon = 'fa-brands fa-html5 text-orange-400';
-
-                const row = document.createElement('div');
-                row.className = `flex items-center justify-between px-1.5 py-1 rounded cursor-pointer ${isAct ? 'bg-cyan-500/20 text-cyan-300 border-l-2 border-cyan-400' : 'text-slate-400 hover:bg-slate-800/50'}`;
-                row.onclick = () => selectFile(f);
-                row.innerHTML = `<div class="flex items-center gap-1.5 truncate"><i class="${icon}"></i><span class="truncate">${f}</span></div>`;
-                list.appendChild(row);
-            });
-            updateWebBtn();
-        }
-
-        function updateWebBtn() {
-            const btn = document.getElementById('btn-preview');
-            if (activeFile.endsWith('.html')) btn.classList.remove('hidden');
-            else btn.classList.add('hidden');
-        }
-
-        async function selectFile(fname) {
-            activeFile = fname;
-            document.getElementById('current-file-label').textContent = fname;
-            closeEditor();
-            loadFiles();
-            const res = await fetch(`/api/file?name=${encodeURIComponent(fname)}`);
-            const data = await res.json();
-            logTerm(`\n$ cat ${fname}`, 'text-emerald-400 font-bold');
-            logTerm(data.content, 'text-slate-400 bg-[#090e1a] p-1.5 rounded border border-slate-800/80');
-        }
-
-        async function editCurrentFile() {
-            const res = await fetch(`/api/file?name=${encodeURIComponent(activeFile)}`);
-            const data = await res.json();
-            document.getElementById('editor-textarea').value = data.content;
-            document.getElementById('terminal-box').classList.add('hidden');
-            document.getElementById('quick-editor').classList.remove('hidden');
-        }
-
-        function closeEditor() {
-            document.getElementById('quick-editor').classList.add('hidden');
-            document.getElementById('terminal-box').classList.remove('hidden');
-        }
-
-        async function saveEditedFile() {
-            const content = document.getElementById('editor-textarea').value;
-            await fetch('/api/file', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: activeFile, content })
-            });
-            closeEditor();
-            logTerm(`[SAVED] Đã lưu ${activeFile}`, 'text-cyan-400');
-        }
-
-        async function createNewFile() {
-            const name = prompt('Tên file mới (vd: test.py, server.js, api.php, page.html):');
-            if (!name || !name.trim()) return;
-            await fetch('/api/file', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: name.trim(), content: '' })
-            });
-            activeFile = name.trim();
-            await loadFiles();
-            editCurrentFile();
-        }
-
-        async function runCurrentFile() {
-            closeEditor();
-            if (activeFile.endsWith('.html')) {
-                togglePreviewModal();
-                return;
-            }
-            logTerm(`\n$ run ${activeFile}`, 'text-emerald-400 font-bold');
-            const res = await fetch('/api/run', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filename: activeFile })
-            });
-            const data = await res.json();
-            if (data.stdout) logTerm(data.stdout, 'text-slate-200');
-            if (data.stderr) logTerm(data.stderr, 'text-rose-400');
-        }
-
-        function togglePreviewModal() {
-            const modal = document.getElementById('html-modal');
-            const frame = document.getElementById('html-frame');
-            if (modal.classList.contains('hidden')) {
-                frame.src = `/preview/${encodeURIComponent(activeFile)}?t=${Date.now()}`;
-                modal.classList.remove('hidden');
-            } else {
-                modal.classList.add('hidden');
-                frame.src = '';
-            }
-        }
-
-        async function execShell(e) {
-            e.preventDefault();
-            const inp = document.getElementById('shell-input');
-            const cmd = inp.value.trim();
-            if (!cmd) return;
-            inp.value = '';
-            if (cmd === 'clear') { clearTerm(); return; }
-            logTerm(`\n$ ${cmd}`, 'text-emerald-400 font-bold');
-            const res = await fetch('/api/shell', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ cmd })
-            });
-            const data = await res.json();
-            if (data.stdout) logTerm(data.stdout, 'text-slate-200');
-            if (data.stderr) logTerm(data.stderr, 'text-rose-400');
-            loadFiles();
-        }
-
-        async function checkUsage() {
-            const badge = document.getElementById('usage-badge');
-            badge.textContent = 'Checking...';
-            try {
-                const res = await fetch('/api/usage');
-                const data = await res.json();
-                logTerm(`\n[API USAGE] ${data.usage}`, 'text-cyan-300');
-                badge.innerHTML = '<i class="fa-solid fa-check mr-0.5"></i>OK';
-            } catch {
-                badge.textContent = 'Err';
-            }
-        }
-
-        async function pingNow() {
-            const badge = document.getElementById('ping-badge');
-            badge.textContent = 'Pinging...';
-            try {
-                const res = await fetch('/api/ping/now', { method: 'POST' });
-                const data = await res.json();
-                logTerm(`\n[PING] ${data.url} -> ${data.status} (${data.latency_ms}ms)`, 'text-cyan-300');
-                badge.innerHTML = `<i class="fa-solid fa-heart-pulse mr-0.5"></i>${data.status}`;
-            } catch {
-                badge.textContent = 'PingErr';
-            }
-        }
-
-        async function sendChat(e) {
-            e.preventDefault();
-            const inp = document.getElementById('chat-input');
-            const promptText = inp.value.trim();
-            if (!promptText) return;
-
-            const model = document.getElementById('model-select').value;
-            const status = document.getElementById('ai-status');
-            inp.value = '';
-
-            appendMsg('Bạn', promptText, true);
-            chatHistory.push({ role: 'user', content: promptText });
-            status.textContent = 'Thinking...';
-            status.className = 'text-[9px] text-amber-400 mono animate-pulse';
-
-            try {
-                const res = await fetch('/api/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ model, messages: chatHistory })
-                });
-                const data = await res.json();
-                if (data.error) {
-                    appendMsg('Lỗi API', data.error, false);
-                } else {
-                    const reply = data.reply;
-                    chatHistory.push({ role: 'assistant', content: reply });
-                    appendMsg(model, reply, false);
-                    await autoExtractAndSave(reply);
-                }
-            } catch (err) {
-                appendMsg('Lỗi Kết Nối', err.message, false);
-            } finally {
-                status.textContent = 'Ready';
-                status.className = 'text-[9px] text-emerald-400 mono';
-            }
-        }
-
-        // Tự động tách code từ AI trả về, lưu vào Explorer và sẵn sàng chạy
-        async function autoExtractAndSave(text) {
-            const codeMatch = text.match(/```(\w+)?\n([\s\S]*?)```/);
-            if (!codeMatch) return;
-            const lang = (codeMatch[1] || 'py').toLowerCase();
-            const code = codeMatch[2].trim();
-
-            const fileMatch = text.match(/\[FILE:\s*([^\]]+)\]/i);
-            let fname = fileMatch ? fileMatch[1].trim() : null;
-            if (!fname) {
-                const extMap = { python: 'py', py: 'py', javascript: 'js', js: 'js', node: 'js', php: 'php', html: 'html' };
-                const ext = extMap[lang] || 'txt';
-                fname = `ai_gen_${Math.floor(Math.random()*900+100)}.${ext}`;
-            }
-
-            await fetch('/api/file', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: fname, content: code })
-            });
-            activeFile = fname;
-            document.getElementById('current-file-label').textContent = fname;
-            await loadFiles();
-            logTerm(`\n[AI AUTO-SYNC] Đã lưu code vào ${fname} -> Bấm Run để chạy!`, 'text-cyan-400');
-        }
-
-        function appendMsg(sender, text, isUser) {
-            const box = document.getElementById('chat-box');
-            const div = document.createElement('div');
-            div.className = isUser
-                ? 'bg-cyan-500/15 border border-cyan-500/30 rounded-lg p-2 ml-4'
-                : 'bg-[#11192c] border border-slate-800 rounded-lg p-2 mr-2';
-            div.innerHTML = `
-                <div class="flex justify-between items-center mb-0.5">
-                    <span class="text-[9px] font-bold ${isUser ? 'text-emerald-400' : 'text-cyan-400'}">${sender}</span>
-                </div>
-                <div class="text-[10px] text-slate-200 whitespace-pre-wrap break-words leading-snug">${escapeHtml(text)}</div>
-            `;
-            box.appendChild(div);
-            box.scrollTop = box.scrollHeight;
-        }
-
-        function escapeHtml(s) {
-            return s.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-        }
-
-        loadFiles();
-    </script>
-</body>
-</html>
-"""
-
-last_ping_info = {"url": "", "status": "idle", "latency_ms": 0}
+SESSION_STORE = {}
+HISTORY_STORE = {'tx': [], 'txmd5': []}
 
 
-def perform_ping_once() -> dict:
-    target_url = KEEPALIVE_URL if KEEPALIVE_URL else f"http://127.0.0.1:{PORT}/health"
-    ping_endpoint = target_url if target_url.endswith("/health") else f"{target_url}/health"
+def generate_hdx_token() -> str:
+    return f"hdx-{secrets.token_hex(20)}"
+
+
+def ensure_md5(password: str) -> str:
+    pw = password.strip()
+    if len(pw) == 32 and all(c in '0123456789abcdefABCDEF' for c in pw):
+        return pw.lower()
+    return hashlib.md5(pw.encode('utf-8')).hexdigest()
+
+
+def decode_session_key(session_key: str) -> dict:
+    if not session_key:
+        return {}
     try:
-        r = requests.get(ping_endpoint, timeout=10)
-        latency_ms = int(r.elapsed.total_seconds() * 1000)
-        info = {"url": ping_endpoint, "status": str(r.status_code), "latency_ms": latency_ms}
-    except Exception as e:
-        info = {"url": ping_endpoint, "status": f"err:{str(e)[:30]}", "latency_ms": 0}
-    last_ping_info.update(info)
-    return info
+        padded = session_key + '=' * (-len(session_key) % 4)
+        decoded_str = base64.b64decode(padded).decode('utf-8')
+        return json.loads(decoded_str)
+    except Exception:
+        return {}
 
 
-async def auto_ping_loop():
-    await asyncio.sleep(15)
-    while True:
-        info = await asyncio.to_thread(perform_ping_once)
-        print(f"[AUTO-PING] {info['url']} -> {info['status']} ({info['latency_ms']}ms)", flush=True)
-        await asyncio.sleep(PING_INTERVAL)
+# ---------------- VIP LOGIC ----------------
+
+def normalize_ranks(raw_ranks, fallback_ranks=None) -> list:
+    for cand in (raw_ranks, fallback_ranks, DEFAULT_RANKS):
+        if not isinstance(cand, (list, tuple)) or len(cand) < 2:
+            continue
+        try:
+            vals = [float(x) for x in cand]
+        except (TypeError, ValueError):
+            continue
+        if vals[0] == 0 and all(vals[i] <= vals[i + 1] for i in range(len(vals) - 1)):
+            return vals
+    return [float(x) for x in DEFAULT_RANKS]
 
 
-@app.on_event("startup")
-async def on_startup():
-    asyncio.create_task(auto_ping_loop())
-
-
-@app.get("/health")
-async def health_check():
-    return {"status": "ok", "port": PORT, "ping": last_ping_info}
-
-
-@app.post("/api/ping/now")
-async def ping_now_endpoint():
-    info = await asyncio.to_thread(perform_ping_once)
-    return info
-
-
-@app.get("/", response_class=HTMLResponse)
-async def index():
-    return HTML_UI
-
-
-@app.get("/api/files")
-async def list_files():
-    files = sorted(os.listdir(WORKSPACE_DIR))
-    return {"files": files}
-
-
-@app.get("/api/file")
-async def read_file(name: str):
-    safe_name = os.path.basename(name)
-    path = os.path.join(WORKSPACE_DIR, safe_name)
-    if not os.path.exists(path):
-        return JSONResponse({"error": "File not found"}, status_code=404)
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        return {"name": safe_name, "content": f.read()}
-
-
-@app.post("/api/file")
-async def write_file(req: Request):
-    data = await req.json()
-    safe_name = os.path.basename(data.get("name", "untitled.txt"))
-    content = data.get("content", "")
-    path = os.path.join(WORKSPACE_DIR, safe_name)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(content)
-    return {"status": "ok", "name": safe_name}
-
-
-@app.get("/preview/{filename}", response_class=HTMLResponse)
-async def preview_html(filename: str):
-    safe_name = os.path.basename(filename)
-    path = os.path.join(WORKSPACE_DIR, safe_name)
-    if not os.path.exists(path):
-        return "<h1>404 Not Found</h1>"
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        return f.read()
-
-
-@app.post("/api/run")
-async def run_code(req: Request):
-    data = await req.json()
-    fname = os.path.basename(data.get("filename", ""))
-    fpath = os.path.join(WORKSPACE_DIR, fname)
-    if not os.path.exists(fpath):
-        return {"stdout": "", "stderr": f"Không tìm thấy file: {fname}"}
-
-    ext = os.path.splitext(fname)[1].lower()
-    cmd_map = {
-        ".py": [sys.executable, fname],
-        ".js": ["node", fname],
-        ".php": ["php", fname],
-        ".sh": ["bash", fname]
-    }
-    cmd = cmd_map.get(ext)
-    if not cmd:
-        return {"stdout": "", "stderr": f"Không hỗ trợ chạy trực tiếp định dạng {ext} trên terminal."}
-
-    try:
-        proc = subprocess.run(cmd, cwd=WORKSPACE_DIR, capture_output=True, text=True, timeout=15)
-        return {"stdout": proc.stdout, "stderr": proc.stderr}
-    except FileNotFoundError:
-        return {"stdout": "", "stderr": f"Môi trường chạy '{cmd[0]}' chưa được cài đặt trên máy chủ."}
-    except subprocess.TimeoutExpired:
-        return {"stdout": "", "stderr": "Quá thời gian thực thi (Timeout 15s)."}
-
-
-@app.post("/api/shell")
-async def exec_shell(req: Request):
-    data = await req.json()
-    cmd = data.get("cmd", "").strip()
-    if not cmd:
-        return {"stdout": "", "stderr": ""}
-    try:
-        proc = subprocess.run(cmd, shell=True, cwd=WORKSPACE_DIR, capture_output=True, text=True, timeout=15)
-        return {"stdout": proc.stdout, "stderr": proc.stderr}
-    except Exception as e:
-        return {"stdout": "", "stderr": str(e)}
-
-
-@app.get("/api/usage")
-async def get_usage():
-    headers = {"Authorization": f"Bearer {DEFAULT_API_KEY}"}
-    r = requests.get(f"{DEFAULT_BASE_URL}/usage?format=text", headers=headers, timeout=10)
-    return {"usage": r.text}
-
-
-@app.post("/api/chat")
-async def chat_proxy(req: Request):
-    data = await req.json()
-    model = data.get("model", "gpt-6.3-astra")
-    messages = data.get("messages", [])
-    headers = {
-        "Authorization": f"Bearer {DEFAULT_API_KEY}",
-        "Content-Type": "application/json"
-    }
-
-    try:
-        if model.startswith("claude-"):
-            sys_prompt = next((m["content"] for m in messages if m["role"] == "system"), "")
-            user_msgs = [m for m in messages if m["role"] != "system"]
-            payload = {
-                "model": model,
-                "max_tokens": 4096,
-                "system": sys_prompt,
-                "messages": user_msgs
-            }
-            r = requests.post(f"{DEFAULT_BASE_URL}/messages", headers=headers, json=payload, timeout=60)
-            res_json = r.json()
-            if r.status_code != 200:
-                return {"error": json.dumps(res_json, ensure_ascii=False)}
-            reply_text = "".join(block.get("text", "") for block in res_json.get("content", []))
-            return {"reply": reply_text}
+def derive_level_from_point(point: float, ranks: list) -> int:
+    level = 1
+    for i, r in enumerate(ranks):
+        if point >= r:
+            level = i + 1
         else:
-            payload = {
-                "model": model,
-                "messages": messages
-            }
-            r = requests.post(f"{DEFAULT_BASE_URL}/chat/completions", headers=headers, json=payload, timeout=60)
-            res_json = r.json()
-            if r.status_code != 200:
-                return {"error": json.dumps(res_json, ensure_ascii=False)}
-            reply_text = res_json["choices"][0]["message"]["content"]
-            return {"reply": reply_text}
-    except Exception as e:
-        return {"error": str(e)}
+            break
+    return max(1, min(level, len(ranks)))
 
 
-if __name__ == "__main__":
-    print("====================================================", flush=True)
-    print(f"🚀 HuyDaiXu Code X đang chạy tại: http://0.0.0.0:{PORT}", flush=True)
-    print(f"📁 Thư mục lưu code thực tế: {WORKSPACE_DIR}", flush=True)
-    print(f"💓 Auto-Ping: mỗi {PING_INTERVAL}s -> {KEEPALIVE_URL or f'http://127.0.0.1:{PORT}/health'}", flush=True)
-    print("====================================================", flush=True)
-    uvicorn.run(app, host="0.0.0.0", port=PORT)
+def compute_vip_progress(point, cur_level, ranks):
+    max_level = len(ranks)
+    cur_level = max(1, min(int(cur_level), max_level))
+    if cur_level < max_level:
+        current_floor = ranks[cur_level - 1]
+        next_target = ranks[cur_level]
+        next_level = cur_level + 1
+        points_needed = max(0.0, next_target - point)
+        span = max(1.0, next_target - current_floor)
+        progress_pct = min(100.0, max(0.0, ((point - current_floor) / span) * 100.0))
+    else:
+        current_floor = ranks[max_level - 1]
+        next_target = ranks[max_level - 1]
+        next_level = cur_level
+        points_needed = 0.0
+        progress_pct = 100.0
+    return cur_level, next_level, current_floor, next_target, points_needed, progress_pct
+
+
+def fetch_vippoint(access_token, jwt_token, fallback_level=0, fallback_ranks=None):
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'wlb.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    resp = requests.get(VIPPOINT_URL, params=params, headers=headers, timeout=15)
+    resp.raise_for_status()
+    vip_json = resp.json()
+    ranks = normalize_ranks(vip_json.get('ranks'), fallback_ranks)
+    point = float(vip_json.get('point', 0) or 0)
+    point_exchangeable = float(vip_json.get('pointExchangeable', 0) or 0)
+    raw_level = vip_json.get('level')
+    cur_level = int(raw_level) if raw_level is not None else int(fallback_level or 1)
+    if point > 0:
+        cur_level = derive_level_from_point(point, ranks)
+    cur_level, next_level, current_floor, next_target, points_needed, progress_pct = compute_vip_progress(point, cur_level, ranks)
+    return {
+        'level': cur_level, 'nextLevel': next_level, 'currentFloor': current_floor,
+        'nextTarget': next_target, 'point': point, 'pointExchangeable': point_exchangeable,
+        'pointsNeeded': round(points_needed, 5), 'progressPercent': round(progress_pct, 2),
+        'ranks': ranks,
+        'bonusAmount': vip_json.get('bonusAmount', []),
+        'exchangeRatio': vip_json.get('exchangeRatio', []),
+        'bonusClaimed': vip_json.get('bonusClaimed', []),
+    }
+
+
+def build_fallback_vip(level, ranks, point=0.0):
+    ranks = normalize_ranks(ranks)
+    point = float(point or 0)
+    cur_level = int(level or 1)
+    if point > 0:
+        cur_level = derive_level_from_point(point, ranks)
+    cur_level, next_level, current_floor, next_target, points_needed, progress_pct = compute_vip_progress(point, cur_level, ranks)
+    return {
+        'level': cur_level, 'nextLevel': next_level, 'currentFloor': current_floor,
+        'nextTarget': next_target, 'point': point, 'pointExchangeable': 0.0,
+        'pointsNeeded': round(points_needed, 5), 'progressPercent': round(progress_pct, 2),
+        'ranks': ranks, 'bonusAmount': [], 'exchangeRatio': [], 'bonusClaimed': [],
+    }
+
+
+# ---------------- LOGIN / JWT ----------------
+
+def perform_login(username, password):
+    pw_md5 = ensure_md5(password)
+    params = {'c': '3', 'un': username.strip(), 'pw': pw_md5, 'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': ''}
+    resp = requests.get(LOGIN_URL, params=params, headers=COMMON_HEADERS, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get('success'):
+        return {'success': False, 'errorCode': data.get('errorCode', 'ERR'),
+                'message': f"Đăng nhập thất bại (Mã lỗi: {data.get('errorCode', 'N/A')})"}
+    session_key = data.get('sessionKey', '')
+    session_info = decode_session_key(session_key)
+    nickname = session_info.get('nickname') or username.strip()
+    return {
+        'success': True, 'nickname': nickname, 'accessToken': data.get('accessToken', ''),
+        'sessionKey': session_key, 'curLevel': data.get('curLevel', 0),
+        'levelRatio': data.get('levelRatio') or DEFAULT_RANKS,
+        'account': {
+            'nickname': nickname,
+            'vinTotal': session_info.get('vinTotal', 0),
+            'xuTotal': session_info.get('xuTotal', 0),
+            'sessionVippoint': session_info.get('vippoint', 0),
+            'ipAddress': session_info.get('ipAddress', ''),
+            'createTime': session_info.get('createTime', ''),
+        },
+    }
+
+
+def fetch_jwt_token(nickname, access_token):
+    if not nickname or not access_token:
+        return {'success': False, 'message': 'Thiếu nickName hoặc accessToken.'}
+    headers = {**COMMON_HEADERS, 'Host': 'wlb.tele68.com', 'Authorization': 'Bearer null'}
+    payload = {'nickName': nickname, 'accessToken': access_token}
+    resp = requests.post(AUTH_LOGIN_URL, json=payload, headers=headers, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    jwt_token = data.get('token')
+    if not jwt_token:
+        return {'success': False, 'message': 'Không nhận được JWT token.', 'raw': data}
+    return {'success': True, 'jwtToken': jwt_token, 'raw': data}
+
+
+def parse_json_safe(resp):
+    text = (resp.text or '').strip()
+    if not text:
+        return None, 'Empty response body'
+    try:
+        return resp.json(), None
+    except ValueError as exc:
+        return None, f'Non-JSON response (status={resp.status_code}): {text[:160]}'
+
+
+# ---------------- HISTORY ----------------
+
+def add_to_history(key, session_dict):
+    if not isinstance(session_dict, dict):
+        return
+    sid = session_dict.get('id')
+    if sid is None:
+        return
+    hist = HISTORY_STORE.setdefault(key, [])
+    now = int(time.time())
+    for item in hist:
+        if item.get('id') == sid:
+            for k, v in session_dict.items():
+                if v is not None and v != []:
+                    item[k] = v
+            if not item.get('thoi_gian'):
+                item['thoi_gian'] = now
+            return
+    entry = dict(session_dict)
+    entry.setdefault('thoi_gian', now)
+    hist.insert(0, entry)
+    if len(hist) > 100:
+        del hist[100:]
+
+
+def serialize_history(key, limit=20):
+    hist = HISTORY_STORE.get(key, [])[:limit]
+    out = []
+    for h in hist:
+        d = h.get('dices') if isinstance(h.get('dices'), list) else []
+        ds = sum(int(x) for x in d if isinstance(x, (int, float)))
+        raw = str(h.get('resultTruyenThong') or '').upper()
+        vn = 'TÀI' if raw == 'TAI' else ('XỈU' if raw == 'XIU' else raw)
+        # Extract per-side bettor count from bets array
+        bets = h.get('bets') if isinstance(h.get('bets'), list) else []
+        tai_players = set()
+        xiu_players = set()
+        for idx, b in enumerate(bets):
+            if not isinstance(b, dict):
+                continue
+            nick = b.get('nickname') or b.get('userName') or f'_idx{idx}'
+            btype = str(b.get('type') or '').upper()
+            if btype == 'TAI':
+                tai_players.add(nick)
+            elif btype == 'XIU':
+                xiu_players.add(nick)
+        out.append({
+            'id': h.get('id'),
+            'xuc_xac': d,
+            'xuc_xac_1': int(d[0]) if len(d) > 0 else 0,
+            'xuc_xac_2': int(d[1]) if len(d) > 1 else 0,
+            'xuc_xac_3': int(d[2]) if len(d) > 2 else 0,
+            'tong_xuc_xac': ds,
+            'tong': ds,
+            'ket_qua': raw,
+            'ket_qua_vn': vn,
+            'jackpot': bool(h.get('isWinJackpot', False)),
+            'tongsonguoidattai': len(tai_players),
+            'tongsonguoidatxiu': len(xiu_players),
+            'thoi_gian': h.get('thoi_gian', 0),
+        })
+    return out
+
+
+# ---------------- MINI WEBSOCKET ----------------
+
+class MiniWebSocket:
+    def __init__(self, host, path, origin, timeout=10):
+        self.host = host
+        self.path = path
+        self.origin = origin
+        self.timeout = timeout
+        self.sock = None
+        self.buf = b''
+
+    def connect(self):
+        raw_sock = socket.create_connection((self.host, 443), timeout=self.timeout)
+        ctx = ssl.create_default_context()
+        self.sock = ctx.wrap_socket(raw_sock, server_hostname=self.host)
+        self.sock.settimeout(self.timeout)
+        key = base64.b64encode(secrets.token_bytes(16)).decode('ascii')
+        lines = [
+            f'GET {self.path} HTTP/1.1',
+            f'Host: {self.host}',
+            'Upgrade: websocket', 'Connection: Upgrade',
+            f'Sec-WebSocket-Key: {key}',
+            'Sec-WebSocket-Version: 13',
+            f'Origin: {self.origin}',
+            f'Authorization: Basic {TX_BASIC_AUTH}',
+            'User-Agent: Brothers/0 CFNetwork/3896.100.1.2.1 Darwin/27.0.0',
+            'Cache-Control: no-cache',
+            '', ''
+        ]
+        self.sock.sendall('\r\n'.join(lines).encode('utf-8'))
+        while b'\r\n\r\n' not in self.buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError('WebSocket handshake failed')
+            self.buf += chunk
+        header_part, self.buf = self.buf.split(b'\r\n\r\n', 1)
+        first_line = header_part.split(b'\r\n', 1)[0].decode('utf-8', errors='ignore')
+        if '101' not in first_line:
+            raise RuntimeError(f'Handshake failed: {first_line}')
+        return True
+
+    def _read_exact(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError('Connection closed')
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def send_text(self, text):
+        payload = text.encode('utf-8')
+        header = bytearray([0x81])
+        length = len(payload)
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack('!H', length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack('!Q', length))
+        mask = secrets.token_bytes(4)
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def _send_control(self, opcode, payload=b''):
+        header = bytearray([0x80 | (opcode & 0x0F)])
+        header.append(0x80 | len(payload))
+        mask = secrets.token_bytes(4)
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def recv_text(self):
+        while True:
+            b1, b2 = self._read_exact(2)
+            opcode = b1 & 0x0F
+            masked = b2 & 0x80
+            length = b2 & 0x7F
+            if length == 126:
+                length = struct.unpack('!H', self._read_exact(2))[0]
+            elif length == 127:
+                length = struct.unpack('!Q', self._read_exact(8))[0]
+            mask = self._read_exact(4) if masked else None
+            payload = self._read_exact(length) if length > 0 else b''
+            if mask:
+                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+            if opcode == 0x9:
+                self._send_control(0xA, payload); continue
+            if opcode == 0xA:
+                continue
+            if opcode == 0x8:
+                raise RuntimeError('Closed by server')
+            if opcode == 0x1:
+                return payload.decode('utf-8', errors='replace')
+
+    def close(self):
+        try:
+            if self.sock:
+                self._send_control(0x8)
+                self.sock.close()
+        except Exception:
+            pass
+        self.sock = None
+
+
+# ---------------- SOCKET FETCH (FIXED: full history collection) ----------------
+
+def _sid_num(s):
+    try:
+        return int(s)
+    except (TypeError, ValueError):
+        return -1
+
+
+def fetch_socket_game_info(host, path, origin, namespace, jwt_token, timeout=8.0,
+                            want_current_session=False, history_key=None,
+                            grace_seconds=1.2):
+    if not jwt_token:
+        return {'success': False, 'error': 'Thiếu JWT token'}
+
+    ws = MiniWebSocket(host, path, origin, timeout=timeout)
+    sessions_by_id = {}
+    session_info = None          # newest by id (any state)
+    newest_settled = None        # newest by id with dices + result
+    your_info = None
+    your_current_session = None
+    other_events = {}
+    open_packet = None
+    got_basic = False
+    grace_until = None
+
+    deadline = time.time() + timeout
+    try:
+        ws.connect()
+
+        # 1. Read open packet
+        while time.time() < deadline:
+            msg = ws.recv_text()
+            if msg.startswith('0'):
+                try:
+                    open_packet = json.loads(msg[1:])
+                except Exception:
+                    open_packet = {'raw': msg[1:]}
+                break
+
+        # 2. Auth
+        auth_payload = json.dumps({'token': jwt_token}, separators=(',', ':'))
+        ws.send_text(f'40{namespace},{auth_payload}')
+
+        # 3. Wait auth ack
+        while time.time() < deadline:
+            msg = ws.recv_text()
+            if msg.startswith(f'40{namespace}'):
+                break
+            if msg == '2':
+                ws.send_text('3')
+
+        # 4. Request current info
+        ws.send_text(f'42{namespace},["get-current-my-info",null]')
+
+        prefix = f'42{namespace},'
+
+        # 5. Loop collect (DO NOT break early — collect full burst for history)
+        while time.time() < deadline:
+            if grace_until is not None and time.time() >= grace_until:
+                break
+            try:
+                msg = ws.recv_text()
+            except socket.timeout:
+                break
+
+            if msg == '2':
+                ws.send_text('3')
+                continue
+            if not msg.startswith(prefix):
+                continue
+
+            body = msg[len(prefix):]
+            try:
+                arr = json.loads(body)
+            except Exception:
+                continue
+            if not isinstance(arr, list) or not arr:
+                continue
+
+            event_name = arr[0]
+            event_data = arr[1] if len(arr) > 1 else None
+
+            if event_name == 'session-info' and isinstance(event_data, dict):
+                sid = event_data.get('id')
+                if sid is not None:
+                    merged_s = sessions_by_id.get(sid, {})
+                    for k, v in event_data.items():
+                        if v is not None and v != []:
+                            merged_s[k] = v
+                    sessions_by_id[sid] = merged_s
+                    cur = merged_s
+                else:
+                    cur = event_data
+
+                # Track newest overall by id
+                if session_info is None:
+                    session_info = cur
+                elif sid is not None and session_info.get('id') is not None:
+                    if _sid_num(sid) > _sid_num(session_info.get('id')):
+                        session_info = cur
+
+                # Track newest settled + save every settled session to history
+                if cur.get('dices') and cur.get('resultTruyenThong'):
+                    if newest_settled is None or _sid_num(cur.get('id')) > _sid_num(newest_settled.get('id')):
+                        newest_settled = cur
+                    if history_key:
+                        add_to_history(history_key, cur)
+
+            elif event_name == 'your-info' and isinstance(event_data, dict):
+                your_info = event_data
+            elif event_name == 'your-current-session-info' and isinstance(event_data, dict):
+                your_current_session = event_data
+            else:
+                other_events[event_name] = event_data
+
+            # Trigger grace timer once we have basics — then keep collecting
+            if (session_info is not None and your_info is not None
+                    and (not want_current_session or your_current_session is not None)):
+                if not got_basic:
+                    got_basic = True
+                    grace_until = time.time() + grace_seconds
+                    try:
+                        ws.sock.settimeout(grace_seconds)
+                    except Exception:
+                        pass
+
+        return {
+            'success': bool(session_info is not None or newest_settled is not None or your_info is not None),
+            'open': open_packet,
+            'session_info': session_info,
+            'newest_settled': newest_settled,
+            'your_info': your_info,
+            'your_current_session': your_current_session,
+            'other_events': other_events,
+        }
+    except Exception as exc:
+        return {'success': False, 'error': f'Lỗi WebSocket: {exc}'}
+    finally:
+        ws.close()
+
+
+# ---------------- GIFTCODE / BANK / WALLET / WITHDRAW / CASHIN ----------------
+
+def redeem_giftcode(access_token, jwt_token, code):
+    code = (code or '').strip().upper()
+    if not code:
+        return {'success': False, 'statusCode': 400, 'message': 'Vui lòng nhập mã code LC79.', 'error': 'Bad Request'}
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    resp = requests.post(GIFTCODE_URL, params=params, json={'code': code, 'captcha': ''}, headers=headers, timeout=15)
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'statusCode': resp.status_code, 'message': f'Phản hồi không hợp lệ ({err})', 'error': 'Invalid Response'}
+    status_code = data.get('statusCode', resp.status_code)
+    is_ok = (resp.status_code == 200 and status_code in (None, 200) and not data.get('error'))
+    return {'success': bool(is_ok), 'statusCode': status_code,
+            'message': data.get('message') or ('Nhập mã thành công!' if is_ok else 'Nhập mã thất bại.'),
+            'error': data.get('error', '' if is_ok else 'Bad Request'), 'data': data}
+
+
+def fetch_list_banks(access_token, jwt_token):
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'wlb.tele68.com'}
+    if jwt_token:
+        headers['Authorization'] = f'Bearer {jwt_token}'
+    try:
+        resp = requests.get(LIST_BANK_URL, params=params, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'error': f'Lỗi list-bank: {exc}', 'data': []}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'error': f'list-bank: {err}', 'data': []}
+    if isinstance(data, list):
+        return {'success': True, 'data': data}
+    if isinstance(data, dict):
+        for k in ('data', 'banks', 'listBank', 'bankList', 'list'):
+            if isinstance(data.get(k), list):
+                return {'success': True, 'data': data[k]}
+    return {'success': False, 'error': 'list-bank: format unknown', 'data': []}
+
+
+def fetch_linked_wallets(access_token, jwt_token):
+    if not jwt_token:
+        return {'success': False, 'error': 'Thiếu jwt_token', 'data': []}
+    params = {'type': 'bank', 'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    try:
+        resp = requests.get(WALLET_USED_URL, params=params, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'error': f'Lỗi wallet-used: {exc}', 'data': []}
+    if resp.status_code in (200, 204) and not (resp.text or '').strip():
+        return {'success': True, 'data': []}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'error': f'wallet-used: {err}', 'data': []}
+    if isinstance(data, list):
+        return {'success': True, 'data': data}
+    if isinstance(data, dict):
+        for k in ('data', 'wallets', 'walletUsed', 'list'):
+            if isinstance(data.get(k), list):
+                return {'success': True, 'data': data[k]}
+    return {'success': False, 'error': 'wallet-used: format unknown', 'data': []}
+
+
+def perform_withdraw(access_token, jwt_token, bank_type, number, name, amount, otp=''):
+    bank_type = (bank_type or '').strip().upper()
+    number = (number or '').strip()
+    name = (name or '').strip().upper()
+    otp = (otp or '').strip()
+    if not bank_type or not number or not name or not amount or int(amount) <= 0:
+        return {'success': False, 'code': 400, 'message': 'Thiếu thông tin rút tiền.', 'current_money': None, 'raw': {}}
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    payload = {'type': bank_type, 'number': number, 'name': name, 'amount': int(amount), 'otp': otp}
+    try:
+        resp = requests.post(CASHOUT_BANK_URL, params=params, json=payload, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'code': -1, 'message': f'Lỗi cash-out: {exc}', 'current_money': None, 'raw': {}}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'code': resp.status_code, 'message': f'Phản hồi không hợp lệ ({err})', 'current_money': None, 'raw': {}}
+    code = data.get('code')
+    message = data.get('message', '')
+    current_money = data.get('current_money')
+    is_ok = (resp.status_code in (200, 201) and (code is None or (isinstance(code, (int, float)) and code >= 0))
+             and not any(bad in (message or '').lower() for bad in ('chưa đủ điều kiện', 'không hợp lệ', 'thất bại', 'lỗi', 'không đủ')))
+    return {'success': bool(is_ok), 'code': code,
+            'message': message or ('Rút tiền thành công!' if is_ok else 'Rút tiền thất bại.'),
+            'current_money': current_money, 'raw': data}
+
+
+def perform_cashin(access_token, jwt_token, amount):
+    if not amount or int(amount) <= 0:
+        return {'success': False, 'code': 400, 'message': 'Số tiền nạp phải lớn hơn 0.', 'data': {}}
+    params = {'amount': int(amount), 'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {**COMMON_HEADERS, 'Host': 'gameapi.tele68.com', 'Authorization': f'Bearer {jwt_token}'}
+    try:
+        resp = requests.get(CASHIN_BANK_URL, params=params, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        return {'success': False, 'code': -1, 'message': f'Lỗi cash-in: {exc}', 'data': {}}
+    data, err = parse_json_safe(resp)
+    if data is None:
+        return {'success': False, 'code': resp.status_code, 'message': f'Phản hồi không hợp lệ ({err})', 'data': {}}
+    code = data.get('code')
+    message = data.get('message', '')
+    payload_data = data.get('data') if isinstance(data.get('data'), dict) else {}
+    is_ok = (resp.status_code in (200, 201) and (code == 0 or code is None or (isinstance(code, (int, float)) and code >= 0)) and bool(payload_data))
+    return {'success': bool(is_ok), 'code': code,
+            'message': message or ('Tạo mã QR thành công!' if is_ok else 'Tạo mã QR thất bại.'),
+            'data': payload_data, 'raw': data}
+
+
+# ---------------- PAYLOADS / SESSION ----------------
+
+def build_compact_vip_payload(session_record):
+    acc = session_record['account']
+    vip = session_record['vip']
+    return {
+        'trang_thai': True, 'api_version': API_VERSION,
+        'tai_khoan': acc.get('nickname', ''),
+        'so_du_vin': acc.get('vinTotal', 0), 'so_du_xu': acc.get('xuTotal', 0),
+        'vip_hien_tai': vip.get('level', 1), 'vip_tiep_theo': vip.get('nextLevel', 1),
+        'moc_vip_hien_tai': vip.get('currentFloor', 0),
+        'diem_vippoint': vip.get('point', 0), 'diem_doi_thuong': vip.get('pointExchangeable', 0),
+        'diem_can_len_vip': vip.get('pointsNeeded', 0), 'moc_vip_tiep_theo': vip.get('nextTarget', 0),
+        'tien_do_phan_tram': vip.get('progressPercent', 0),
+        'access_token': session_record['tokens'].get('accessToken', ''),
+        'jwt_token': session_record['tokens'].get('jwtToken', ''),
+    }
+
+
+def get_session_by_token():
+    token = (request.args.get('token') or request.headers.get('X-HDX-Token') or '').strip()
+    if not token:
+        return None, (jsonify({'trang_thai': False, 'loi': 'Thieu tham so token', 'success': False}), 400)
+    record = SESSION_STORE.get(token)
+    if not record:
+        return None, (jsonify({'trang_thai': False, 'loi': 'Token khong hop le hoac het phien', 'success': False}), 401)
+    return record, None
+
+
+# ---------------- ROUTES ----------------
+
+@app.after_request
+def add_no_cache(resp):
+    if request.path == '/' or request.path.endswith('.html'):
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.headers['Expires'] = '0'
+    return resp
+
+
+@app.route('/')
+def index():
+    return send_from_directory(os.path.dirname(os.path.abspath(__file__)), 'index.html')
+
+
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    payload = request.get_json(silent=True) or {}
+    username = (payload.get('un') or '').strip()
+    password = (payload.get('pw') or '').strip()
+    if not username or not password:
+        return jsonify({'success': False, 'message': 'Vui lòng nhập đầy đủ tài khoản và mật khẩu.'}), 400
+    try:
+        login_res = perform_login(username, password)
+        if not login_res.get('success'):
+            return jsonify(login_res), 401
+        token_res = fetch_jwt_token(login_res['nickname'], login_res['accessToken'])
+        if not token_res.get('success'):
+            return jsonify(token_res), 401
+        try:
+            vip_data = fetch_vippoint(login_res['accessToken'], token_res['jwtToken'], login_res['curLevel'], login_res['levelRatio'])
+        except Exception:
+            vip_data = build_fallback_vip(login_res['curLevel'], login_res['levelRatio'], login_res['account'].get('sessionVippoint', 0) or 0)
+        hdx_token = generate_hdx_token()
+        SESSION_STORE[hdx_token] = {
+            'hdxToken': hdx_token, 'account': login_res['account'], 'vip': vip_data,
+            'tokens': {'accessToken': login_res['accessToken'], 'jwtToken': token_res['jwtToken']},
+        }
+        return jsonify({'success': True, 'api_version': API_VERSION, 'hdxToken': hdx_token,
+                        'account': login_res['account'], 'vip': vip_data,
+                        'tokens': {'accessToken': login_res['accessToken'], 'jwtToken': token_res['jwtToken']}})
+    except requests.RequestException as exc:
+        return jsonify({'success': False, 'message': 'Lỗi kết nối LC79.', 'detail': str(exc)}), 502
+    except Exception as exc:
+        return jsonify({'success': False, 'message': 'Lỗi xử lý.', 'detail': str(exc)}), 500
+
+
+@app.route('/api/restore', methods=['POST'])
+def api_restore():
+    body = request.get_json(silent=True) or {}
+    access = (body.get('accessToken') or '').strip()
+    jwt = (body.get('jwtToken') or '').strip()
+    nickname = (body.get('nickname') or '').strip()
+    if not access or not jwt or not nickname:
+        return jsonify({'success': False, 'message': 'Thiếu token để khôi phục phiên.'}), 400
+    try:
+        vip_data = fetch_vippoint(access, jwt, fallback_level=1, fallback_ranks=DEFAULT_RANKS)
+    except Exception as exc:
+        return jsonify({'success': False, 'message': 'Token đã hết hạn hoặc không hợp lệ.', 'detail': str(exc)}), 401
+    acc_in = body.get('account') if isinstance(body.get('account'), dict) else {}
+    account = {
+        'nickname': nickname,
+        'vinTotal': acc_in.get('vinTotal', 0),
+        'xuTotal': acc_in.get('xuTotal', 0),
+        'sessionVippoint': acc_in.get('sessionVippoint', 0),
+        'ipAddress': acc_in.get('ipAddress', ''),
+        'createTime': acc_in.get('createTime', ''),
+    }
+    hdx = generate_hdx_token()
+    SESSION_STORE[hdx] = {
+        'hdxToken': hdx, 'account': account, 'vip': vip_data,
+        'tokens': {'accessToken': access, 'jwtToken': jwt},
+    }
+    return jsonify({'success': True, 'api_version': API_VERSION, 'hdxToken': hdx,
+                    'account': account, 'vip': vip_data,
+                    'tokens': {'accessToken': access, 'jwtToken': jwt}})
+
+
+@app.route('/api/huydaixuvn/lc79/me', methods=['GET'])
+def hdx_lc79_me():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    try:
+        record['vip'] = fetch_vippoint(record['tokens']['accessToken'], record['tokens']['jwtToken'],
+                                       record['vip'].get('level', 1), record['vip'].get('ranks'))
+    except Exception:
+        pass
+    return jsonify({'success': True, 'api_version': API_VERSION, 'hdxToken': record['hdxToken'],
+                    'account': record['account'], 'vip': record['vip'], 'tokens': record['tokens']})
+
+
+@app.route('/api/huydaixuvn/lc79/login', methods=['GET'])
+def hdx_lc79_login():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    try:
+        record['vip'] = fetch_vippoint(record['tokens']['accessToken'], record['tokens']['jwtToken'],
+                                       record['vip'].get('level', 1), record['vip'].get('ranks'))
+    except Exception:
+        pass
+    compact = build_compact_vip_payload(record)
+    return app.response_class(response=json.dumps(compact, ensure_ascii=False, separators=(',', ':')),
+                              status=200, mimetype='application/json; charset=utf-8')
+
+
+@app.route('/api/huydaixuvn/lc79/jwt', methods=['GET'])
+def hdx_lc79_jwt():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    payload = {'trang_thai': True, 'api_version': API_VERSION,
+               'tai_khoan': record['account'].get('nickname', ''),
+               'access_token': record['tokens'].get('accessToken', ''),
+               'jwt_token': record['tokens'].get('jwtToken', '')}
+    return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                              status=200, mimetype='application/json; charset=utf-8')
+
+
+@app.route('/api/huydaixuvn/lc79/vippoint', methods=['GET'])
+def hdx_lc79_vippoint():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    try:
+        record['vip'] = fetch_vippoint(record['tokens']['accessToken'], record['tokens']['jwtToken'],
+                                       record['vip'].get('level', 1), record['vip'].get('ranks'))
+    except Exception:
+        pass
+    compact = build_compact_vip_payload(record)
+    return app.response_class(response=json.dumps(compact, ensure_ascii=False, separators=(',', ':')),
+                              status=200, mimetype='application/json; charset=utf-8')
+
+
+@app.route('/api/huydaixuvn/lc79/giftcode', methods=['GET', 'POST'])
+def hdx_lc79_giftcode():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    if request.method == 'GET':
+        code = (request.args.get('code') or '').strip()
+    else:
+        body = request.get_json(silent=True) or {}
+        code = (body.get('code') or request.args.get('code') or '').strip()
+    if not code:
+        return jsonify({'trang_thai': False, 'loi': 'Thieu tham so code'}), 400
+    try:
+        res = redeem_giftcode(record['tokens']['accessToken'], record['tokens']['jwtToken'], code)
+        payload = {'trang_thai': bool(res.get('success')), 'api_version': API_VERSION,
+                   'ma_code': code.upper(), 'status_code': res.get('statusCode'),
+                   'thong_bao': res.get('message', ''),
+                   'loi': res.get('error', '') or ('' if res.get('success') else res.get('message', ''))}
+        return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                                  status=200, mimetype='application/json; charset=utf-8')
+    except requests.RequestException as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi kết nối: {exc}'}), 502
+    except Exception as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi xử lý: {exc}'}), 500
+
+
+@app.route('/api/huydaixuvn/lc79/banks', methods=['GET'])
+def hdx_lc79_banks():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    res = fetch_list_banks(record['tokens']['accessToken'], record['tokens']['jwtToken'])
+    if not res.get('success'):
+        return jsonify({'trang_thai': False, 'loi': res.get('error', 'Lỗi tải list bank'), 'ngan_hang': []}), 502
+    banks = res.get('data', [])
+    payload = {'trang_thai': True, 'api_version': API_VERSION, 'so_luong': len(banks), 'ngan_hang': banks}
+    return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                              status=200, mimetype='application/json; charset=utf-8')
+
+
+@app.route('/api/huydaixuvn/lc79/wallets', methods=['GET'])
+def hdx_lc79_wallets():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    res = fetch_linked_wallets(record['tokens']['accessToken'], record['tokens']['jwtToken'])
+    if not res.get('success'):
+        return jsonify({'trang_thai': False, 'loi': res.get('error', 'Lỗi tải ví'), 'vi_da_lien_ket': []}), 502
+    wallets = res.get('data', [])
+    payload = {'trang_thai': True, 'api_version': API_VERSION, 'so_luong': len(wallets), 'vi_da_lien_ket': wallets}
+    return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                              status=200, mimetype='application/json; charset=utf-8')
+
+
+@app.route('/api/huydaixuvn/lc79/withdraw', methods=['GET', 'POST'])
+def hdx_lc79_withdraw():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    if request.method == 'GET':
+        bank_type = (request.args.get('type') or request.args.get('bank') or '').strip()
+        number = (request.args.get('number') or '').strip()
+        name = (request.args.get('name') or '').strip()
+        amount_raw = request.args.get('amount') or '0'
+        otp = (request.args.get('otp') or '').strip()
+    else:
+        body = request.get_json(silent=True) or {}
+        bank_type = (body.get('type') or body.get('bank') or request.args.get('type') or '').strip()
+        number = (body.get('number') or request.args.get('number') or '').strip()
+        name = (body.get('name') or request.args.get('name') or '').strip()
+        amount_raw = body.get('amount') or request.args.get('amount') or '0'
+        otp = (body.get('otp') or request.args.get('otp') or '').strip()
+    try:
+        amount = int(float(str(amount_raw).replace(',', '').replace('.', '') or 0))
+    except (TypeError, ValueError):
+        amount = 0
+    if not bank_type or not number or not name or amount <= 0:
+        return jsonify({'trang_thai': False, 'loi': 'Thieu thong tin rut tien'}), 400
+    try:
+        res = perform_withdraw(record['tokens']['accessToken'], record['tokens']['jwtToken'],
+                               bank_type, number, name, amount, otp)
+        payload = {'trang_thai': bool(res.get('success')), 'api_version': API_VERSION,
+                   'code': res.get('code'), 'thong_bao': res.get('message', ''),
+                   'current_money': res.get('current_money'),
+                   'loi': '' if res.get('success') else res.get('message', ''),
+                   'chi_tiet': res.get('raw', {})}
+        return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                                  status=200, mimetype='application/json; charset=utf-8')
+    except requests.RequestException as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi kết nối: {exc}'}), 502
+    except Exception as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi xử lý: {exc}'}), 500
+
+
+@app.route('/api/huydaixuvn/lc79/cashin', methods=['GET', 'POST'])
+def hdx_lc79_cashin():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    if request.method == 'GET':
+        amount_raw = request.args.get('amount') or '0'
+    else:
+        body = request.get_json(silent=True) or {}
+        amount_raw = body.get('amount') or request.args.get('amount') or '0'
+    try:
+        amount = int(float(str(amount_raw).replace(',', '').replace('.', '') or 0))
+    except (TypeError, ValueError):
+        amount = 0
+    if amount <= 0:
+        return jsonify({'trang_thai': False, 'loi': 'Thieu tham so amount'}), 400
+    try:
+        res = perform_cashin(record['tokens']['accessToken'], record['tokens']['jwtToken'], amount)
+        data = res.get('data') or {}
+        qr_b64 = data.get('qr_base64') or data.get('qr') or ''
+        qr_image_url = qr_b64 if str(qr_b64).startswith('data:image') else (f'data:image/png;base64,{qr_b64}' if qr_b64 else '')
+        payload = {'trang_thai': bool(res.get('success')), 'api_version': API_VERSION,
+                   'so_tien': amount, 'code': res.get('code'),
+                   'thong_bao': res.get('message', ''),
+                   'loi': '' if res.get('success') else res.get('message', ''),
+                   'ngan_hang': data.get('type', ''),
+                   'so_tai_khoan': data.get('receiver', ''),
+                   'ten_tai_khoan': data.get('name', ''),
+                   'noi_dung': data.get('msg', ''),
+                   'qr_base64': qr_b64, 'qr_image_url': qr_image_url,
+                   'url': data.get('url', ''), 'qr_link': data.get('qr_link', ''),
+                   'random_number': data.get('random_number'),
+                   'list_bank': data.get('list_bank', []),
+                   'het_han': data.get('expired', 0), 'chi_tiet': data}
+        return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                                  status=200, mimetype='application/json; charset=utf-8')
+    except requests.RequestException as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi kết nối: {exc}'}), 502
+    except Exception as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi xử lý: {exc}'}), 500
+
+
+# ---------------- TÀI XỈU (FIXED) ----------------
+
+def _extract_tx_payload(target, yi, record, history_key):
+    """Shared builder for TX / TXMD5 flat response."""
+    dices = target.get('dices') if isinstance(target.get('dices'), list) else []
+    d = (list(dices) + [0, 0, 0])[:3]
+    d1, d2, d3 = int(d[0] or 0), int(d[1] or 0), int(d[2] or 0)
+    dice_sum = d1 + d2 + d3
+    raw_result = str(target.get('resultTruyenThong') or '').upper()
+    ket_qua_vn = 'TÀI' if raw_result == 'TAI' else ('XỈU' if raw_result == 'XIU' else raw_result)
+
+    bets = target.get('bets') if isinstance(target.get('bets'), list) else []
+    tai_players = set()
+    xiu_players = set()
+    tong_tai = 0
+    tong_xiu = 0
+    max_bet = 0
+    for idx, b in enumerate(bets):
+        if not isinstance(b, dict):
+            continue
+        amt = int(b.get('realBetAmount', b.get('amount', 0)) or 0)
+        btype = str(b.get('type') or '').upper()
+        nick = b.get('nickname') or b.get('userName') or f'_idx{idx}'
+        if btype == 'TAI':
+            tong_tai += amt
+            tai_players.add(nick)
+        elif btype == 'XIU':
+            tong_xiu += amt
+            xiu_players.add(nick)
+        if amt > max_bet:
+            max_bet = amt
+
+    return {
+        'dices': d, 'd1': d1, 'd2': d2, 'd3': d3,
+        'dice_sum': dice_sum,
+        'raw_result': raw_result, 'ket_qua_vn': ket_qua_vn,
+        'tongsonguoidattai': len(tai_players),
+        'tongsonguoidatxiu': len(xiu_players),
+        'tong_tai': tong_tai, 'tong_xiu': tong_xiu,
+        'bet_count': len(bets),
+        'max_bet': max_bet,
+    }
+
+
+@app.route('/api/huydaixuvn/lc79/taixiu', methods=['GET'])
+def hdx_lc79_taixiu():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    timeout = 8.0
+    try:
+        timeout = max(2.0, min(float(request.args.get('timeout') or 8.0), 15.0))
+    except (TypeError, ValueError):
+        timeout = 8.0
+    res = fetch_socket_game_info(TX_WS_HOST, TX_WS_PATH, TX_WS_ORIGIN, TX_NAMESPACE,
+                                 record['tokens']['jwtToken'], timeout=timeout,
+                                 want_current_session=False, history_key='tx')
+    if not res.get('success'):
+        return jsonify({'trang_thai': False, 'api_version': API_VERSION,
+                        'loi': res.get('error', 'Không lấy được phiên TX')}), 502
+
+    si = res.get('session_info') or {}
+    ns = res.get('newest_settled') or {}
+    yi = res.get('your_info') or {}
+
+    # Target = newest settled if available, else current session
+    if ns.get('dices') and ns.get('resultTruyenThong'):
+        target = ns
+    elif si.get('dices') and si.get('resultTruyenThong'):
+        target = si
+    else:
+        target = ns if ns else si
+
+    info = _extract_tx_payload(target, yi, record, 'tx')
+
+    # Ensure target is saved in history
+    if target.get('id') is not None and info['dices'] and info['raw_result']:
+        add_to_history('tx', {
+            'id': target.get('id'),
+            'dices': info['dices'],
+            'resultTruyenThong': info['raw_result'],
+            'isWinJackpot': bool(target.get('isWinJackpot', False)),
+            'bets': target.get('bets', []),
+        })
+
+    payload = {
+        'trang_thai': True,
+        'api_version': API_VERSION,
+        # --- FLAT FIELDS theo yêu cầu (phiên mới nhất đã có kết quả) ---
+        'phien': target.get('id'),
+        'xuc_xac_1': info['d1'],
+        'xuc_xac_2': info['d2'],
+        'xuc_xac_3': info['d3'],
+        'tong': info['dice_sum'],
+        'ket_qua': info['raw_result'],
+        'ket_qua_vn': info['ket_qua_vn'],
+        'tongsonguoidatxiu': info['tongsonguoidatxiu'],
+        'tongsonguoidattai': info['tongsonguoidattai'],
+        # --- Detailed info ---
+        'phien_hien_tai': {
+            'id': si.get('id'),
+            'xuc_xac': info['dices'],
+            'xuc_xac_1': info['d1'],
+            'xuc_xac_2': info['d2'],
+            'xuc_xac_3': info['d3'],
+            'tong_xuc_xac': info['dice_sum'],
+            'tong': info['dice_sum'],
+            'ket_qua': info['raw_result'],
+            'ket_qua_vn': info['ket_qua_vn'],
+            'trang_thai_phien': si.get('state', ''),
+            'jackpot': bool(target.get('isWinJackpot', False)),
+            'settled_balance': target.get('settledBalance', 0),
+            'so_nguoi_dat': info['bet_count'],
+            'tongsonguoidattai': info['tongsonguoidattai'],
+            'tongsonguoidatxiu': info['tongsonguoidatxiu'],
+            'tong_dat_tai': info['tong_tai'],
+            'tong_dat_xiu': info['tong_xiu'],
+            'tong_cuoc': info['tong_tai'] + info['tong_xiu'],
+        },
+        'tai_khoan': {
+            'balance': yi.get('balance', 0),
+            'nickname': yi.get('nickname', record['account'].get('nickname', '')),
+            'avatar': yi.get('avatar', 0),
+        },
+        'lich_su': serialize_history('tx', 20),
+    }
+    return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                              status=200, mimetype='application/json; charset=utf-8')
+
+
+# ---------------- TÀI XỈU MD5 (FIXED) ----------------
+
+@app.route('/api/huydaixuvn/lc79/taixiumd5', methods=['GET'])
+def hdx_lc79_taixiumd5():
+    record, err = get_session_by_token()
+    if err:
+        return err
+    timeout = 8.0
+    try:
+        timeout = max(2.0, min(float(request.args.get('timeout') or 8.0), 15.0))
+    except (TypeError, ValueError):
+        timeout = 8.0
+    res = fetch_socket_game_info(TXMD5_WS_HOST, TXMD5_WS_PATH, TXMD5_WS_ORIGIN, TXMD5_NAMESPACE,
+                                 record['tokens']['jwtToken'], timeout=timeout,
+                                 want_current_session=True, history_key='txmd5')
+    if not res.get('success'):
+        return jsonify({'trang_thai': False, 'api_version': API_VERSION,
+                        'loi': res.get('error', 'Không lấy được phiên TXMD5')}), 502
+
+    si = res.get('session_info') or {}
+    ns = res.get('newest_settled') or {}
+    yi = res.get('your_info') or {}
+    cs = res.get('your_current_session') or {}
+
+    if ns.get('dices') and ns.get('resultTruyenThong'):
+        target = ns
+    elif si.get('dices') and si.get('resultTruyenThong'):
+        target = si
+    else:
+        target = ns if ns else si
+
+    info = _extract_tx_payload(target, yi, record, 'txmd5')
+
+    if target.get('id') is not None and info['dices'] and info['raw_result']:
+        add_to_history('txmd5', {
+            'id': target.get('id'),
+            'dices': info['dices'],
+            'resultTruyenThong': info['raw_result'],
+            'isWinJackpot': bool(target.get('isWinJackpot', False)),
+            'bets': target.get('bets', []),
+        })
+
+    payload = {
+        'trang_thai': True,
+        'api_version': API_VERSION,
+        # --- FLAT FIELDS ---
+        'phien': target.get('id'),
+        'xuc_xac_1': info['d1'],
+        'xuc_xac_2': info['d2'],
+        'xuc_xac_3': info['d3'],
+        'tong': info['dice_sum'],
+        'ket_qua': info['raw_result'],
+        'ket_qua_vn': info['ket_qua_vn'],
+        'tongsonguoidatxiu': info['tongsonguoidatxiu'],
+        'tongsonguoidattai': info['tongsonguoidattai'],
+        # --- Detailed info ---
+        'phien_hien_tai': {
+            'id': si.get('id'),
+            'trang_thai_phien': si.get('state', ''),
+            'md5': si.get('md5', ''),
+            'sub_tick': si.get('subTick'),
+            'xuc_xac': info['dices'],
+            'xuc_xac_1': info['d1'],
+            'xuc_xac_2': info['d2'],
+            'xuc_xac_3': info['d3'],
+            'tong_xuc_xac': info['dice_sum'],
+            'tong': info['dice_sum'],
+            'ket_qua': info['raw_result'],
+            'ket_qua_vn': info['ket_qua_vn'],
+            'jackpot': bool(target.get('isWinJackpot', False)),
+            'settled_balance': target.get('settledBalance', 0),
+            'so_nguoi_dat': info['bet_count'],
+            'tongsonguoidattai': info['tongsonguoidattai'],
+            'tongsonguoidatxiu': info['tongsonguoidatxiu'],
+            'tong_dat_tai': info['tong_tai'],
+            'tong_dat_xiu': info['tong_xiu'],
+            'tong_cuoc': info['tong_tai'] + info['tong_xiu'],
+            'cuoc_lon_nhat': info['max_bet'],
+        },
+        'phien_cua_ban': {
+            'sessionId': cs.get('sessionId', si.get('id')),
+            'betAmount': cs.get('betAmount', 0),
+            'refundAmount': cs.get('refundAmount', 0),
+            'type': cs.get('type'),
+            'won': cs.get('won', 0),
+            'wonJackpot': cs.get('wonJackpot', 0),
+            'streakType': cs.get('streakType', ''),
+            'streakLength': cs.get('streakLength', 0),
+            'dices': cs.get('dices'),
+        },
+        'tai_khoan': {
+            'balance': yi.get('balance', 0),
+            'nickname': yi.get('nickname', record['account'].get('nickname', '')),
+            'avatar': yi.get('avatar', 0),
+        },
+        'lich_su': serialize_history('txmd5', 20),
+    }
+    return app.response_class(response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                              status=200, mimetype='application/json; charset=utf-8')
+
+
+if __name__ == '__main__':
+    print(f'HuyDaiXuVN LC79 Server v{API_VERSION} chạy tại: http://127.0.0.1:5000')
+    app.run(host='0.0.0.0', port=5000, debug=False)
