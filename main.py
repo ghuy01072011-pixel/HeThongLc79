@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import secrets
 import requests
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
@@ -22,8 +23,15 @@ COMMON_HEADERS = {
 app = Flask(__name__, static_folder='.')
 CORS(app)
 
+# Lưu phiên theo token riêng hdx-... trên bộ nhớ server
+SESSION_STORE = {}
 
-# --- 1. MODULE LOGIN & DECODE SESSION KEY ---
+
+def generate_hdx_token() -> str:
+    # Ví dụ định dạng: hdx-9f8e7d6c5b4a3210fedcba9876543210a1b2c3d4
+    return f"hdx-{secrets.token_hex(20)}"
+
+
 def ensure_md5(password: str) -> str:
     pw = password.strip()
     if len(pw) == 32 and all(c in '0123456789abcdefABCDEF' for c in pw):
@@ -87,7 +95,6 @@ def perform_login(username: str, password: str) -> dict:
     }
 
 
-# --- 2. MODULE TOKEN (LẤY JWT BEARER) ---
 def fetch_jwt_token(nickname: str, access_token: str) -> dict:
     if not nickname or not access_token:
         return {
@@ -124,7 +131,6 @@ def fetch_jwt_token(nickname: str, access_token: str) -> dict:
     }
 
 
-# --- 3. MODULE VIPPOINT ---
 def fetch_vippoint(access_token: str, jwt_token: str, fallback_level: int = 0, fallback_ranks: list = None) -> dict:
     params = {
         'cp': 'R',
@@ -175,7 +181,36 @@ def fetch_vippoint(access_token: str, jwt_token: str, fallback_level: int = 0, f
     }
 
 
-# --- 4. ROUTES ---
+def build_compact_vip_payload(session_record: dict) -> dict:
+    acc = session_record['account']
+    vip = session_record['vip']
+    return {
+        'trang_thai': True,
+        'tai_khoan': acc.get('nickname', ''),
+        'so_du_vin': acc.get('vinTotal', 0),
+        'so_du_xu': acc.get('xuTotal', 0),
+        'vip_hien_tai': vip.get('level', 0),
+        'vip_tiep_theo': vip.get('nextLevel', 0),
+        'diem_vippoint': vip.get('point', 0),
+        'diem_doi_thuong': vip.get('pointExchangeable', 0),
+        'diem_can_len_vip': vip.get('pointsNeeded', 0),
+        'moc_vip_tiep_theo': vip.get('nextTarget', 0),
+        'tien_do_phan_tram': vip.get('progressPercent', 0),
+        'access_token': session_record['tokens'].get('accessToken', ''),
+        'jwt_token': session_record['tokens'].get('jwtToken', ''),
+    }
+
+
+def get_session_by_token():
+    token = (request.args.get('token') or request.headers.get('X-HDX-Token') or '').strip()
+    if not token:
+        return None, (jsonify({'trang_thai': False, 'loi': 'Thieu tham so token'}), 400)
+    record = SESSION_STORE.get(token)
+    if not record:
+        return None, (jsonify({'trang_thai': False, 'loi': 'Token khong hop le hoac het phien'}), 401)
+    return record, None
+
+
 @app.route('/')
 def index():
     return send_from_directory(os.path.dirname(os.path.abspath(__file__)), 'index.html')
@@ -206,8 +241,21 @@ def api_login():
             fallback_ranks=login_res['levelRatio'],
         )
 
+        hdx_token = generate_hdx_token()
+        record = {
+            'hdxToken': hdx_token,
+            'account': login_res['account'],
+            'vip': vip_data,
+            'tokens': {
+                'accessToken': login_res['accessToken'],
+                'jwtToken': token_res['jwtToken'],
+            },
+        }
+        SESSION_STORE[hdx_token] = record
+
         return jsonify({
             'success': True,
+            'hdxToken': hdx_token,
             'account': login_res['account'],
             'vip': vip_data,
             'tokens': {
@@ -230,6 +278,76 @@ def api_login():
         }), 500
 
 
+@app.route('/api/huydaixuvn/lc79/login', methods=['GET'])
+def hdx_lc79_login():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    # Làm mới dữ liệu vippoint nếu cần
+    try:
+        vip_data = fetch_vippoint(
+            access_token=record['tokens']['accessToken'],
+            jwt_token=record['tokens']['jwtToken'],
+            fallback_level=record['vip'].get('level', 0),
+            fallback_ranks=record['vip'].get('ranks'),
+        )
+        record['vip'] = vip_data
+    except Exception:
+        pass
+
+    compact = build_compact_vip_payload(record)
+    return app.response_class(
+        response=json.dumps(compact, ensure_ascii=False, separators=(',', ':')),
+        status=200,
+        mimetype='application/json; charset=utf-8',
+    )
+
+
+@app.route('/api/huydaixuvn/lc79/jwt', methods=['GET'])
+def hdx_lc79_jwt():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    payload = {
+        'trang_thai': True,
+        'tai_khoan': record['account'].get('nickname', ''),
+        'access_token': record['tokens'].get('accessToken', ''),
+        'jwt_token': record['tokens'].get('jwtToken', ''),
+    }
+    return app.response_class(
+        response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+        status=200,
+        mimetype='application/json; charset=utf-8',
+    )
+
+
+@app.route('/api/huydaixuvn/lc79/vippoint', methods=['GET'])
+def hdx_lc79_vippoint():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    try:
+        vip_data = fetch_vippoint(
+            access_token=record['tokens']['accessToken'],
+            jwt_token=record['tokens']['jwtToken'],
+            fallback_level=record['vip'].get('level', 0),
+            fallback_ranks=record['vip'].get('ranks'),
+        )
+        record['vip'] = vip_data
+    except Exception:
+        pass
+
+    compact = build_compact_vip_payload(record)
+    return app.response_class(
+        response=json.dumps(compact, ensure_ascii=False, separators=(',', ':')),
+        status=200,
+        mimetype='application/json; charset=utf-8',
+    )
+
+
 if __name__ == '__main__':
-    print('LC79 VIP Server đang chạy tại: http://127.0.0.1:5000')
+    print('HuyDaiXuVN LC79 Server chạy tại: http://127.0.0.1:5000')
     app.run(host='0.0.0.0', port=5000, debug=False)
