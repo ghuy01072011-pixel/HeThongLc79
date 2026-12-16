@@ -3,11 +3,15 @@ import hashlib
 import json
 import os
 import secrets
+import socket
+import ssl
+import struct
+import time
 import requests
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
-API_VERSION = '1.6'
+API_VERSION = '1.7'
 
 LOGIN_URL = 'https://apifo88daigia.tele68.com/api'
 AUTH_LOGIN_URL = 'https://wlb.tele68.com/v1/lobby/auth/login?cp=R&cl=R&pf=ios&at='
@@ -17,6 +21,10 @@ LIST_BANK_URL = 'https://wlb.tele68.com/v1/lobby/payment-info/list-bank/cashout'
 WALLET_USED_URL = 'https://gameapi.tele68.com/v1/payment-app/wallet-used'
 CASHOUT_BANK_URL = 'https://gameapi.tele68.com/v1/payment-app/cash-out/bank'
 CASHIN_BANK_URL = 'https://gameapi.tele68.com/v1/payment-app/cash-in/bank'
+
+TX_WS_HOST = 'wtx.tele68.com'
+TX_WS_PATH = '/tx/?EIO=4&transport=websocket'
+TX_BASIC_AUTH = 'KG51bGwpOihudWxsKQ=='
 
 # Bảng mốc VIP chuẩn của game (1-based: VIP 1 -> VIP 9)
 DEFAULT_RANKS = [0, 10, 50, 100, 500, 1000, 5000, 15000, 50000]
@@ -28,7 +36,6 @@ COMMON_HEADERS = {
     'Content-Type': 'application/json',
     'Cache-Control': 'no-cache',
     'Connection': 'keep-alive',
-    # Cố định gzip/deflate để tránh Brotli (br) gây lỗi decode JSON
     'Accept-Encoding': 'gzip, deflate',
 }
 
@@ -262,6 +269,217 @@ def parse_json_safe(resp):
         return resp.json(), None
     except ValueError as exc:
         return None, f'Non-JSON response (status={resp.status_code}): {text[:160]}'
+
+
+# ---------------- MINIMAL RAW WEBSOCKET CLIENT (No external lib required) ----------------
+
+class MiniWebSocket:
+    def __init__(self, host, path, headers=None, timeout=10):
+        self.host = host
+        self.path = path
+        self.timeout = timeout
+        self.sock = None
+        self.buf = b''
+        self.headers = headers or {}
+
+    def connect(self):
+        raw_sock = socket.create_connection((self.host, 443), timeout=self.timeout)
+        ctx = ssl.create_default_context()
+        self.sock = ctx.wrap_socket(raw_sock, server_hostname=self.host)
+        self.sock.settimeout(self.timeout)
+
+        key = base64.b64encode(secrets.token_bytes(16)).decode('ascii')
+        lines = [
+            f'GET {self.path} HTTP/1.1',
+            f'Host: {self.host}',
+            'Upgrade: websocket',
+            'Connection: Upgrade',
+            f'Sec-WebSocket-Key: {key}',
+            'Sec-WebSocket-Version: 13',
+            'Origin: https://wtx.tele68.com',
+            f'Authorization: Basic {TX_BASIC_AUTH}',
+            'User-Agent: Brothers/0 CFNetwork/3896.100.1.2.1 Darwin/27.0.0',
+            'Cache-Control: no-cache',
+            '',
+            ''
+        ]
+        req = '\r\n'.join(lines).encode('utf-8')
+        self.sock.sendall(req)
+
+        # Đọc phần header HTTP phản hồi
+        while b'\r\n\r\n' not in self.buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError('WebSocket handshake failed: empty response')
+            self.buf += chunk
+
+        header_part, self.buf = self.buf.split(b'\r\n\r\n', 1)
+        first_line = header_part.split(b'\r\n', 1)[0].decode('utf-8', errors='ignore')
+        if '101' not in first_line:
+            raise RuntimeError(f'WebSocket handshake failed: {first_line}')
+        return True
+
+    def _read_exact(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError('WebSocket connection closed')
+            self.buf += chunk
+        out = self.buf[:n]
+        self.buf = self.buf[n:]
+        return out
+
+    def send_text(self, text: str):
+        payload = text.encode('utf-8')
+        header = bytearray()
+        header.append(0x81)  # FIN + text frame
+        length = len(payload)
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack('!H', length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack('!Q', length))
+        mask = secrets.token_bytes(4)
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def _send_control(self, opcode: int, payload: bytes = b''):
+        header = bytearray()
+        header.append(0x80 | (opcode & 0x0F))
+        length = len(payload)
+        header.append(0x80 | length)
+        mask = secrets.token_bytes(4)
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def recv_text(self):
+        while True:
+            b1, b2 = self._read_exact(2)
+            opcode = b1 & 0x0F
+            masked = b2 & 0x80
+            length = b2 & 0x7F
+            if length == 126:
+                length = struct.unpack('!H', self._read_exact(2))[0]
+            elif length == 127:
+                length = struct.unpack('!Q', self._read_exact(8))[0]
+            mask = self._read_exact(4) if masked else None
+            payload = self._read_exact(length) if length > 0 else b''
+            if mask:
+                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+
+            if opcode == 0x9:  # Ping -> Pong
+                self._send_control(0xA, payload)
+                continue
+            if opcode == 0xA:  # Pong
+                continue
+            if opcode == 0x8:  # Close
+                raise RuntimeError('WebSocket closed by server')
+            if opcode == 0x1:  # Text
+                return payload.decode('utf-8', errors='replace')
+            # Các frame khác bỏ qua
+
+    def close(self):
+        try:
+            if self.sock:
+                self._send_control(0x8)
+                self.sock.close()
+        except Exception:
+            pass
+        self.sock = None
+
+
+# ---------------- TÀI XỈU WEBSOCKET ----------------
+
+def fetch_taixiu_session(jwt_token: str, timeout: float = 8.0) -> dict:
+    if not jwt_token:
+        return {'success': False, 'error': 'Thiếu JWT token để kết nối Tài Xỉu.'}
+
+    ws = MiniWebSocket(TX_WS_HOST, TX_WS_PATH, timeout=timeout)
+    session_info = None
+    your_info = None
+    other_events = {}
+    open_packet = None
+
+    deadline = time.time() + timeout
+    try:
+        ws.connect()
+
+        # Chờ Engine.IO open packet 0{...}
+        while time.time() < deadline:
+            msg = ws.recv_text()
+            if msg.startswith('0'):
+                try:
+                    open_packet = json.loads(msg[1:])
+                except Exception:
+                    open_packet = {'raw': msg[1:]}
+                break
+
+        # Gửi auth namespace /tx
+        auth_payload = json.dumps({'token': jwt_token}, separators=(',', ':'))
+        ws.send_text(f'40/tx,{auth_payload}')
+
+        # Chờ 40/tx,{...}
+        while time.time() < deadline:
+            msg = ws.recv_text()
+            if msg.startswith('40/tx'):
+                break
+            if msg == '2':
+                ws.send_text('3')
+
+        # Yêu cầu thông tin phiên hiện tại
+        ws.send_text('42/tx,["get-current-my-info",null]')
+
+        # Thu thập session-info & your-info
+        while time.time() < deadline:
+            try:
+                msg = ws.recv_text()
+            except socket.timeout:
+                break
+
+            if msg == '2':
+                ws.send_text('3')
+                continue
+            if not msg.startswith('42/tx,'):
+                continue
+
+            body = msg[len('42/tx,'):]
+            try:
+                arr = json.loads(body)
+            except Exception:
+                continue
+
+            if not isinstance(arr, list) or len(arr) < 1:
+                continue
+
+            event_name = arr[0]
+            event_data = arr[1] if len(arr) > 1 else None
+
+            if event_name == 'session-info' and isinstance(event_data, dict):
+                session_info = event_data
+            elif event_name == 'your-info' and isinstance(event_data, dict):
+                your_info = event_data
+            else:
+                other_events[event_name] = event_data
+
+            if session_info is not None and your_info is not None:
+                break
+
+        return {
+            'success': bool(session_info is not None or your_info is not None),
+            'open': open_packet,
+            'session_info': session_info,
+            'your_info': your_info,
+            'other_events': other_events,
+        }
+    except Exception as exc:
+        return {'success': False, 'error': f'Lỗi WebSocket Tài Xỉu: {exc}'}
+    finally:
+        ws.close()
 
 
 # ---------------- GIFTCODE / BANK / WALLET / WITHDRAW / CASHIN ----------------
@@ -917,6 +1135,93 @@ def hdx_lc79_cashin():
         return jsonify({'trang_thai': False, 'loi': f'Lỗi kết nối cash-in: {exc}'}), 502
     except Exception as exc:
         return jsonify({'trang_thai': False, 'loi': f'Lỗi xử lý nạp tiền: {exc}'}), 500
+
+
+@app.route('/api/huydaixuvn/lc79/taixiu', methods=['GET'])
+def hdx_lc79_taixiu():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    timeout = 8.0
+    try:
+        timeout = float(request.args.get('timeout') or 8.0)
+        timeout = max(2.0, min(timeout, 15.0))
+    except (TypeError, ValueError):
+        timeout = 8.0
+
+    res = fetch_taixiu_session(record['tokens']['jwtToken'], timeout=timeout)
+    if not res.get('success'):
+        return jsonify({
+            'trang_thai': False,
+            'api_version': API_VERSION,
+            'loi': res.get('error', 'Không lấy được phiên Tài Xỉu'),
+        }), 502
+
+    si = res.get('session_info') or {}
+    yi = res.get('your_info') or {}
+
+    dices = si.get('dices') if isinstance(si.get('dices'), list) else []
+    dice_sum = sum(int(x) for x in dices if isinstance(x, (int, float)))
+
+    raw_result = str(si.get('resultTruyenThong') or '').upper()
+    if raw_result == 'TAI':
+        ket_qua_vn = 'TÀI'
+    elif raw_result == 'XIU':
+        ket_qua_vn = 'XỈU'
+    else:
+        ket_qua_vn = raw_result
+
+    bets = si.get('bets') if isinstance(si.get('bets'), list) else []
+    tong_tai = 0
+    tong_xiu = 0
+    for b in bets:
+        if not isinstance(b, dict):
+            continue
+        amt = b.get('realBetAmount', b.get('amount', 0)) or 0
+        btype = str(b.get('type') or '').upper()
+        if btype == 'TAI':
+            tong_tai += int(amt)
+        elif btype == 'XIU':
+            tong_xiu += int(amt)
+
+    payload = {
+        'trang_thai': True,
+        'api_version': API_VERSION,
+        'phien': {
+            'id': si.get('id'),
+            'xuc_xac': dices,
+            'tong_xuc_xac': dice_sum,
+            'ket_qua': raw_result,
+            'ket_qua_vn': ket_qua_vn,
+            'trang_thai_phien': si.get('state', ''),
+            'jackpot': bool(si.get('isWinJackpot', False)),
+            'settled_balance': si.get('settledBalance', 0),
+            'so_nguoi_dat': len(bets),
+            'tong_dat_tai': tong_tai,
+            'tong_dat_xiu': tong_xiu,
+            'tong_cuoc': tong_tai + tong_xiu,
+        },
+        'tai_khoan': {
+            'balance': yi.get('balance', 0),
+            'nickname': yi.get('nickname', record['account'].get('nickname', '')),
+            'avatar': yi.get('avatar', 0),
+        },
+        'su_kien_khac': list((res.get('other_events') or {}).keys()),
+        'raw_session_info': {
+            'id': si.get('id'),
+            'dices': dices,
+            'resultTruyenThong': raw_result,
+            'isWinJackpot': si.get('isWinJackpot', False),
+            'state': si.get('state', ''),
+            'settledBalance': si.get('settledBalance', 0),
+        },
+    }
+    return app.response_class(
+        response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+        status=200,
+        mimetype='application/json; charset=utf-8',
+    )
 
 
 if __name__ == '__main__':

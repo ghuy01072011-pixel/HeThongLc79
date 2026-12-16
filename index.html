@@ -101,6 +101,16 @@
         }
         .qr-box img { width: 190px; height: 190px; object-fit: contain; border-radius: 8px; }
 
+        .dice-box {
+            width: 42px; height: 42px; border-radius: 12px;
+            background: #ffffff; border: 2px solid #0f172a;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 800; font-size: 18px; color: #0f172a;
+            box-shadow: 0 4px 10px rgba(15,23,42,.12);
+        }
+        .tx-badge-tai { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+        .tx-badge-xiu { background: #dbeafe; color: #1d4ed8; border: 1px solid #bfdbfe; }
+
         .swal2-popup {
             font-family: 'Inter', sans-serif !important;
             border-radius: 20px !important;
@@ -264,10 +274,9 @@
         </div>
     </section>
 
-    <!-- TAB 2: WALLET (CÓ NẠP QR + RÚT) -->
+    <!-- TAB 2: WALLET -->
     <section id="tab-wallet" class="tab-panel hidden space-y-3">
 
-        <!-- Menu Nạp / Rút -->
         <div id="walletMenu" class="clean-card rounded-2xl p-5 space-y-3">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
@@ -331,7 +340,6 @@
                     </svg>
                 </button>
 
-                <!-- Kết quả QR -->
                 <div id="cashinResultCard" class="hidden space-y-3 pt-1">
                     <div class="border-t border-slate-100 pt-3 flex items-center justify-between">
                         <span class="text-[11px] font-bold text-slate-900">Thông tin chuyển khoản</span>
@@ -511,6 +519,17 @@
                     <span class="text-slate-400 text-sm">›</span>
                 </button>
 
+                <button onclick="openServiceSubView('taixiu')" class="service-row w-full text-left">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-rose-100 text-rose-800 flex items-center justify-center font-extrabold text-xs">TX</div>
+                        <div>
+                            <div class="text-[13px] font-bold text-slate-900">Phiên Tài Xỉu (WebSocket)</div>
+                            <div class="text-[10px] text-slate-500">Lấy phiên TX, xúc xắc, Tài/Xỉu &amp; số dư realtime</div>
+                        </div>
+                    </div>
+                    <span class="text-slate-400 text-sm">›</span>
+                </button>
+
                 <button onclick="openCashInFromService()" class="service-row w-full text-left">
                     <div class="flex items-center gap-3">
                         <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-extrabold text-xs">NẠP</div>
@@ -593,6 +612,85 @@
             </div>
         </div>
 
+        <!-- SUB VIEW: PHIÊN TÀI XỈU -->
+        <div id="subview-taixiu" class="hidden space-y-3">
+            <button onclick="closeServiceSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-800 cursor-pointer">
+                ← Quay lại Dịch Vụ
+            </button>
+
+            <div class="clean-card rounded-2xl p-5 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">Phiên Tài Xỉu (TX)</h2>
+                        <p class="text-[11px] text-slate-500">Lấy trực tiếp qua WebSocket wtx.tele68.com</p>
+                    </div>
+                    <button id="taixiuRefreshBtn" class="px-2.5 py-1.5 rounded-lg primary-btn text-[11px] font-semibold cursor-pointer">↻ Lấy phiên</button>
+                </div>
+
+                <div id="taixiuLoadingBox" class="stat-tile rounded-xl p-4 text-center text-[12px] text-slate-500">
+                    Bấm "Lấy phiên" để kết nối WebSocket và tải phiên Tài Xỉu hiện tại.
+                </div>
+
+                <div id="taixiuResultBox" class="hidden space-y-3">
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div class="stat-tile rounded-xl p-3">
+                            <p class="text-[10px] text-slate-500">Mã phiên (ID)</p>
+                            <p id="txSessionId" class="text-base font-extrabold text-slate-900 mono mt-0.5">---</p>
+                        </div>
+                        <div class="stat-tile rounded-xl p-3">
+                            <p class="text-[10px] text-slate-500">Trạng thái</p>
+                            <p id="txStateText" class="text-sm font-bold text-slate-900 mono mt-0.5">---</p>
+                        </div>
+                    </div>
+
+                    <div class="stat-tile rounded-xl p-4 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-semibold text-slate-700">Kết quả phiên</span>
+                            <span id="txResultBadge" class="px-2.5 py-0.5 rounded-lg tx-badge-xiu text-[11px] font-extrabold">---</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-3 py-1">
+                            <div id="txDice1" class="dice-box">?</div>
+                            <div id="txDice2" class="dice-box">?</div>
+                            <div id="txDice3" class="dice-box">?</div>
+                        </div>
+                        <div class="flex items-center justify-between text-[11px]">
+                            <span class="text-slate-500">Tổng xúc xắc: <b id="txDiceSum" class="text-slate-900 mono">0</b></span>
+                            <span class="text-slate-500">Jackpot: <b id="txJackpot" class="text-slate-900 mono">Không</b></span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div class="stat-tile rounded-xl p-3">
+                            <p class="text-[10px] text-slate-500">Tổng cược TÀI</p>
+                            <p id="txTotalTai" class="text-sm font-extrabold text-rose-700 mono mt-0.5">0</p>
+                        </div>
+                        <div class="stat-tile rounded-xl p-3">
+                            <p class="text-[10px] text-slate-500">Tổng cược XỈU</p>
+                            <p id="txTotalXiu" class="text-sm font-extrabold text-sky-700 mono mt-0.5">0</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div class="stat-tile rounded-xl p-3">
+                            <p class="text-[10px] text-slate-500">Số người đặt</p>
+                            <p id="txBetCount" class="text-sm font-bold text-slate-900 mono mt-0.5">0</p>
+                        </div>
+                        <div class="stat-tile rounded-xl p-3">
+                            <p class="text-[10px] text-slate-500">Số dư (your-info)</p>
+                            <p id="txYourBalance" class="text-sm font-bold text-emerald-700 mono mt-0.5">0</p>
+                        </div>
+                    </div>
+
+                    <div class="stat-tile rounded-xl p-3 space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-semibold text-slate-600">Tài khoản (your-info)</span>
+                        </div>
+                        <div id="txYourNickname" class="text-[12px] font-bold text-slate-900 mono">---</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- SUB VIEW: WITHDRAW / BANK -->
         <div id="subview-withdraw" class="hidden space-y-3">
             <button onclick="closeServiceSubView()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-800 cursor-pointer">
@@ -667,7 +765,7 @@
     <section id="tab-docs" class="tab-panel hidden space-y-3">
         <div class="clean-card rounded-2xl p-5 space-y-4">
             <div class="border-b border-slate-100 pb-3">
-                <span class="inline-block px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 mb-1">HUYDAIXUVN API V1.6</span>
+                <span class="inline-block px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 mb-1">HUYDAIXUVN API V1.7</span>
                 <h2 class="text-lg font-extrabold text-slate-900">Tài Liệu API LC79</h2>
                 <p class="text-[11px] text-slate-500 mt-0.5">Base URL tự động: <code id="baseOriginCode" class="mono text-slate-800 font-semibold">https://...</code></p>
             </div>
@@ -759,6 +857,18 @@
                     <button class="copy-btn absolute top-2 right-2" data-copy="docUrlWithdraw">Copy</button>
                 </div>
             </div>
+
+            <div class="stat-tile rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-bold text-slate-900">9. Phiên Tài Xỉu (WebSocket)</span>
+                    <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-bold mono">GET</span>
+                </div>
+                <p class="text-[10px] text-slate-600">Kết nối WebSocket <code class="mono">wtx.tele68.com/tx/?EIO=4&amp;transport=websocket</code>, nhận <code class="mono">session-info</code> &amp; <code class="mono">your-info</code>.</p>
+                <div class="relative">
+                    <div id="docUrlTaixiu" class="token-value mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/taixiu?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlTaixiu">Copy</button>
+                </div>
+            </div>
         </div>
     </section>
 </main>
@@ -841,6 +951,7 @@
         document.getElementById('docUrlBanks').textContent = `${origin}/api/huydaixuvn/lc79/banks?token=${hdxToken}`;
         document.getElementById('docUrlWallets').textContent = `${origin}/api/huydaixuvn/lc79/wallets?token=${hdxToken}`;
         document.getElementById('docUrlWithdraw').textContent = `${origin}/api/huydaixuvn/lc79/withdraw?token=${hdxToken}&type=MBB&number=101072011&name=NGUYEN%20VAN%20GIA%20HUY&amount=200000&otp=`;
+        document.getElementById('docUrlTaixiu').textContent = `${origin}/api/huydaixuvn/lc79/taixiu?token=${hdxToken}`;
     }
     refreshApiDocsUrls();
 
@@ -901,10 +1012,14 @@
         }
         document.getElementById('servicesMenu').classList.add('hidden');
         document.getElementById('subview-giftcode').classList.add('hidden');
+        document.getElementById('subview-taixiu').classList.add('hidden');
         document.getElementById('subview-withdraw').classList.add('hidden');
 
         if (name === 'giftcode') {
             document.getElementById('subview-giftcode').classList.remove('hidden');
+        } else if (name === 'taixiu') {
+            document.getElementById('subview-taixiu').classList.remove('hidden');
+            fetchTaixiuSession();
         } else if (name === 'withdraw') {
             document.getElementById('subview-withdraw').classList.remove('hidden');
             loadBanksAndWallets();
@@ -915,6 +1030,7 @@
     function closeServiceSubView() {
         document.getElementById('servicesMenu').classList.remove('hidden');
         document.getElementById('subview-giftcode').classList.add('hidden');
+        document.getElementById('subview-taixiu').classList.add('hidden');
         document.getElementById('subview-withdraw').classList.add('hidden');
     }
 
@@ -1195,6 +1311,78 @@
             redeemGiftcode();
         }
     });
+
+    // ====== PHIÊN TÀI XỈU ======
+    async function fetchTaixiuSession() {
+        const token = currentSessionData?.hdxToken;
+        if (!token) {
+            Toast.fire({ icon: 'warning', title: 'Chưa đăng nhập' });
+            return;
+        }
+
+        const loadingBox = document.getElementById('taixiuLoadingBox');
+        const resultBox = document.getElementById('taixiuResultBox');
+        const refreshBtn = document.getElementById('taixiuRefreshBtn');
+
+        loadingBox.classList.remove('hidden');
+        loadingBox.textContent = 'Đang kết nối WebSocket wtx.tele68.com...';
+        resultBox.classList.add('hidden');
+        refreshBtn.disabled = true;
+        refreshBtn.classList.add('opacity-75');
+
+        try {
+            const url = `${getAutoOrigin()}/api/huydaixuvn/lc79/taixiu?token=${encodeURIComponent(token)}`;
+            const res = await fetch(url);
+            const data = await res.json();
+
+            if (!res.ok || !data.trang_thai) {
+                loadingBox.textContent = data.loi || 'Không lấy được phiên Tài Xỉu.';
+                Toast.fire({ icon: 'error', title: data.loi || 'Lỗi lấy phiên TX' });
+                return;
+            }
+
+            const phien = data.phien || {};
+            const tk = data.tai_khoan || {};
+
+            loadingBox.classList.add('hidden');
+            resultBox.classList.remove('hidden');
+
+            document.getElementById('txSessionId').textContent = phien.id ?? '---';
+            document.getElementById('txStateText').textContent = phien.trang_thai_phien || '---';
+
+            const badge = document.getElementById('txResultBadge');
+            badge.textContent = phien.ket_qua_vn || phien.ket_qua || '---';
+            badge.classList.remove('tx-badge-tai', 'tx-badge-xiu');
+            if (String(phien.ket_qua || '').toUpperCase() === 'TAI') {
+                badge.classList.add('tx-badge-tai');
+            } else if (String(phien.ket_qua || '').toUpperCase() === 'XIU') {
+                badge.classList.add('tx-badge-xiu');
+            }
+
+            const dices = Array.isArray(phien.xuc_xac) ? phien.xuc_xac : [];
+            document.getElementById('txDice1').textContent = dices[0] ?? '?';
+            document.getElementById('txDice2').textContent = dices[1] ?? '?';
+            document.getElementById('txDice3').textContent = dices[2] ?? '?';
+            document.getElementById('txDiceSum').textContent = phien.tong_xuc_xac ?? 0;
+            document.getElementById('txJackpot').textContent = phien.jackpot ? 'CÓ' : 'Không';
+
+            document.getElementById('txTotalTai').textContent = formatNumber(phien.tong_dat_tai, 0);
+            document.getElementById('txTotalXiu').textContent = formatNumber(phien.tong_dat_xiu, 0);
+            document.getElementById('txBetCount').textContent = formatNumber(phien.so_nguoi_dat, 0);
+            document.getElementById('txYourBalance').textContent = formatNumber(tk.balance, 0);
+            document.getElementById('txYourNickname').textContent = tk.nickname || '---';
+
+            Toast.fire({ icon: 'success', title: `Phiên #${phien.id ?? '?'} • ${phien.ket_qua_vn || ''}` });
+        } catch (err) {
+            loadingBox.textContent = 'Lỗi kết nối tới server.';
+            alertError('Lỗi kết nối', 'Không thể gọi API phiên Tài Xỉu.');
+        } finally {
+            refreshBtn.disabled = false;
+            refreshBtn.classList.remove('opacity-75');
+        }
+    }
+
+    document.getElementById('taixiuRefreshBtn').addEventListener('click', fetchTaixiuSession);
 
     // ====== CASH-IN QR ======
     document.querySelectorAll('#cashinQuickAmounts .amount-chip').forEach(chip => {
