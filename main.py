@@ -1,8 +1,8 @@
+import asyncio
+import json
 import os
 import subprocess
 import sys
-import json
-import uuid
 import requests
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -13,6 +13,15 @@ app = FastAPI(title="HuyDaiXu Code X - All-in-One Mobile IDE")
 # Cấu hình API mặc định
 DEFAULT_BASE_URL = "https://codex.fosta.app/v1"
 DEFAULT_API_KEY = "sk-00eab046c62fd5b2-qjicy8ms7cgqorb0-89617763"
+
+# Port & Auto-Ping cấu hình qua biến môi trường
+PORT = int(os.environ.get("PORT", "8000"))
+PING_INTERVAL = int(os.environ.get("PING_INTERVAL", "240"))  # giây (mặc định 4 phút)
+KEEPALIVE_URL = (
+    os.environ.get("KEEPALIVE_URL")
+    or os.environ.get("RENDER_EXTERNAL_URL")
+    or ""
+).strip().rstrip("/")
 
 # Thư mục workspace lưu trữ file thực tế của dự án
 WORKSPACE_DIR = os.path.join(os.getcwd(), "hdx_workspace")
@@ -31,7 +40,7 @@ for fname, fcontent in SAMPLE_FILES.items():
         with open(fpath, "w", encoding="utf-8") as f:
             f.write(fcontent)
 
-HTML_UI = """<!DOCTYPE html>
+HTML_UI = r"""<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
@@ -54,7 +63,7 @@ HTML_UI = """<!DOCTYPE html>
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
         ::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
-        
+
         /* Ép giao diện xoay ngang tối ưu cho điện thoại */
         #rotate-lock { display: none; }
         @media screen and (orientation: portrait) and (max-width: 768px) {
@@ -84,7 +93,7 @@ HTML_UI = """<!DOCTYPE html>
 
     <!-- Giao diện chính 3 cột -->
     <div id="ide-root" class="flex flex-col w-screen h-screen overflow-hidden">
-        
+
         <!-- Top Bar siêu gọn -->
         <header class="h-8 glass-header px-2.5 flex items-center justify-between shrink-0">
             <div class="flex items-center gap-2">
@@ -92,6 +101,9 @@ HTML_UI = """<!DOCTYPE html>
                 <span class="font-bold text-[11px] tracking-wider text-white">HUYDAIXU <span class="text-cyan-400">CODE X</span></span>
                 <span id="usage-badge" onclick="checkUsage()" class="cursor-pointer text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 mono" title="Bấm kiểm tra số dư key">
                     <i class="fa-solid fa-bolt mr-0.5"></i>Key Active
+                </span>
+                <span id="ping-badge" onclick="pingNow()" class="cursor-pointer text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 mono" title="Bấm ping giữ web sống ngay">
+                    <i class="fa-solid fa-heart-pulse mr-0.5"></i>AutoPing
                 </span>
             </div>
 
@@ -118,7 +130,7 @@ HTML_UI = """<!DOCTYPE html>
 
         <!-- 3 Khung làm việc -->
         <main class="flex-1 flex flex-row w-full h-[calc(100vh-32px)] overflow-hidden">
-            
+
             <!-- Ô 1: Cấu trúc File (22%) -->
             <section class="w-[22%] h-full bg-[#090e1a] border-r border-slate-800/90 flex flex-col">
                 <div class="h-6 px-2 pane-head flex items-center justify-between shrink-0">
@@ -373,6 +385,19 @@ HTML_UI = """<!DOCTYPE html>
             }
         }
 
+        async function pingNow() {
+            const badge = document.getElementById('ping-badge');
+            badge.textContent = 'Pinging...';
+            try {
+                const res = await fetch('/api/ping/now', { method: 'POST' });
+                const data = await res.json();
+                logTerm(`\n[PING] ${data.url} -> ${data.status} (${data.latency_ms}ms)`, 'text-cyan-300');
+                badge.innerHTML = `<i class="fa-solid fa-heart-pulse mr-0.5"></i>${data.status}`;
+            } catch {
+                badge.textContent = 'PingErr';
+            }
+        }
+
         async function sendChat(e) {
             e.preventDefault();
             const inp = document.getElementById('chat-input');
@@ -463,14 +488,56 @@ HTML_UI = """<!DOCTYPE html>
 </html>
 """
 
+last_ping_info = {"url": "", "status": "idle", "latency_ms": 0}
+
+
+def perform_ping_once() -> dict:
+    target_url = KEEPALIVE_URL if KEEPALIVE_URL else f"http://127.0.0.1:{PORT}/health"
+    ping_endpoint = target_url if target_url.endswith("/health") else f"{target_url}/health"
+    try:
+        r = requests.get(ping_endpoint, timeout=10)
+        latency_ms = int(r.elapsed.total_seconds() * 1000)
+        info = {"url": ping_endpoint, "status": str(r.status_code), "latency_ms": latency_ms}
+    except Exception as e:
+        info = {"url": ping_endpoint, "status": f"err:{str(e)[:30]}", "latency_ms": 0}
+    last_ping_info.update(info)
+    return info
+
+
+async def auto_ping_loop():
+    await asyncio.sleep(15)
+    while True:
+        info = await asyncio.to_thread(perform_ping_once)
+        print(f"[AUTO-PING] {info['url']} -> {info['status']} ({info['latency_ms']}ms)", flush=True)
+        await asyncio.sleep(PING_INTERVAL)
+
+
+@app.on_event("startup")
+async def on_startup():
+    asyncio.create_task(auto_ping_loop())
+
+
+@app.get("/health")
+async def health_check():
+    return {"status": "ok", "port": PORT, "ping": last_ping_info}
+
+
+@app.post("/api/ping/now")
+async def ping_now_endpoint():
+    info = await asyncio.to_thread(perform_ping_once)
+    return info
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
     return HTML_UI
+
 
 @app.get("/api/files")
 async def list_files():
     files = sorted(os.listdir(WORKSPACE_DIR))
     return {"files": files}
+
 
 @app.get("/api/file")
 async def read_file(name: str):
@@ -480,6 +547,7 @@ async def read_file(name: str):
         return JSONResponse({"error": "File not found"}, status_code=404)
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         return {"name": safe_name, "content": f.read()}
+
 
 @app.post("/api/file")
 async def write_file(req: Request):
@@ -491,6 +559,7 @@ async def write_file(req: Request):
         f.write(content)
     return {"status": "ok", "name": safe_name}
 
+
 @app.get("/preview/{filename}", response_class=HTMLResponse)
 async def preview_html(filename: str):
     safe_name = os.path.basename(filename)
@@ -499,6 +568,7 @@ async def preview_html(filename: str):
         return "<h1>404 Not Found</h1>"
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         return f.read()
+
 
 @app.post("/api/run")
 async def run_code(req: Request):
@@ -527,6 +597,7 @@ async def run_code(req: Request):
     except subprocess.TimeoutExpired:
         return {"stdout": "", "stderr": "Quá thời gian thực thi (Timeout 15s)."}
 
+
 @app.post("/api/shell")
 async def exec_shell(req: Request):
     data = await req.json()
@@ -539,11 +610,13 @@ async def exec_shell(req: Request):
     except Exception as e:
         return {"stdout": "", "stderr": str(e)}
 
+
 @app.get("/api/usage")
 async def get_usage():
     headers = {"Authorization": f"Bearer {DEFAULT_API_KEY}"}
     r = requests.get(f"{DEFAULT_BASE_URL}/usage?format=text", headers=headers, timeout=10)
     return {"usage": r.text}
+
 
 @app.post("/api/chat")
 async def chat_proxy(req: Request):
@@ -556,7 +629,6 @@ async def chat_proxy(req: Request):
     }
 
     try:
-        # Hỗ trợ cả chuẩn /v1/messages cho claude-* và /v1/chat/completions cho các model còn lại
         if model.startswith("claude-"):
             sys_prompt = next((m["content"] for m in messages if m["role"] == "system"), "")
             user_msgs = [m for m in messages if m["role"] != "system"]
@@ -586,9 +658,11 @@ async def chat_proxy(req: Request):
     except Exception as e:
         return {"error": str(e)}
 
+
 if __name__ == "__main__":
-    print("====================================================")
-    print("🚀 HuyDaiXu Code X đang chạy tại: http://127.0.0.1:8000")
-    print("📁 Thư mục lưu code thực tế:", WORKSPACE_DIR)
-    print("====================================================")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    print("====================================================", flush=True)
+    print(f"🚀 HuyDaiXu Code X đang chạy tại: http://0.0.0.0:{PORT}", flush=True)
+    print(f"📁 Thư mục lưu code thực tế: {WORKSPACE_DIR}", flush=True)
+    print(f"💓 Auto-Ping: mỗi {PING_INTERVAL}s -> {KEEPALIVE_URL or f'http://127.0.0.1:{PORT}/health'}", flush=True)
+    print("====================================================", flush=True)
+    uvicorn.run(app, host="0.0.0.0", port=PORT)
