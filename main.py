@@ -23,6 +23,7 @@ API_BASE = os.getenv("FOSTA_API_BASE", "https://codex.fosta.app/v1").rstrip("/")
 API_KEY = os.getenv("FOSTA_API_KEY", "").strip()
 DEFAULT_MODEL = os.getenv("FOSTA_MODEL", "gpt-6.2-sol")
 RUN_TIMEOUT = int(os.getenv("RUN_TIMEOUT", "12"))
+ENABLE_CODE_RUNNER = os.getenv("ENABLE_CODE_RUNNER", "false").lower() in ("1", "true", "yes")
 MAX_OUTPUT = 20000
 run_lock = Lock()
 
@@ -150,6 +151,8 @@ def write_file():
 
 @app.post("/api/run")
 def run_code():
+    if not ENABLE_CODE_RUNNER:
+        return jsonify(error="Tính năng chạy code đang bị tắt trên bản live để bảo vệ máy chủ. Hãy bật sandbox riêng trước khi mở công khai."), 403
     data = request.get_json(silent=True) or {}
     language = (data.get("language") or "").lower()
     filename = data.get("filename") or ""
@@ -204,11 +207,11 @@ def preview(filename):
         abort(400)
 
 if __name__ == "__main__":
-    host = os.getenv("HOST", "127.0.0.1")
+    host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "8000"))
     print(f"\nHUYDAIXU CODE X: http://{host}:{port}")
     print(f"Workspace: {WORKSPACE}")
     if not API_KEY:
         print("WARNING: Chưa có FOSTA_API_KEY. AI sẽ chưa hoạt động.")
-    print("Chỉ chạy code bạn tin tưởng. Không expose server ra Internet.")
+    print(f"Code runner: {'ON' if ENABLE_CODE_RUNNER else 'OFF (safe live default)'}")
     app.run(host=host, port=port, debug=False)

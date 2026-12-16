@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: huydaixu-code-x
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT main:app
+    envVars:
+      - key: FOSTA_API_KEY
+        sync: false
+      - key: ENABLE_CODE_RUNNER
+        value: "false"

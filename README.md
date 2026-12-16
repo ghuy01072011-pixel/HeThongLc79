@@ -1,32 +1,14 @@
-# HUYDAIXU CODE X
+# HUYDAIXU CODE X — LIVE
 
-## Cài đặt
-```bash
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
-```
+## Deploy live không cần tự chọn port
+Dùng Render: push thư mục này lên GitHub, vào Render tạo **New Web Service**, chọn repository. Build command: `pip install -r requirements.txt`; Start command: `gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT main:app`. Render tự cấp PORT và URL HTTPS. Có thể dùng file `render.yaml` làm Blueprint.
 
-Cài runtime nếu cần:
-- Python 3
-- Node.js
-- PHP CLI
+Trong Environment của dịch vụ, thêm `FOSTA_API_KEY` bằng key mới. Không ghi key vào HTML hoặc GitHub.
 
-## Cấu hình Fosta API (không dán key vào HTML/Git)
-Linux/macOS:
-```bash
-export FOSTA_API_KEY="YOUR_NEW_ROTATED_KEY"
-python main.py
-```
-Windows PowerShell:
-```powershell
-$env:FOSTA_API_KEY="YOUR_NEW_ROTATED_KEY"
-python main.py
-```
+## Chạy local
+`pip install -r requirements.txt` rồi `python main.py`; mặc định mở `http://127.0.0.1:8000`.
 
-Mở http://127.0.0.1:8000
-
-Các file dự án được lưu trong `workspace/`.
-
-## Lưu ý bảo mật
-Runner chạy code tin cậy bằng quyền của user đang chạy Flask; đây không phải sandbox bảo mật. Chỉ bind localhost, không public port/không deploy công khai nếu chưa triển khai container sandbox, auth và giới hạn tài nguyên. Không dùng để chạy code không tin cậy.
+## Lưu ý quan trọng
+- Bản live mặc định tắt `/api/run` (`ENABLE_CODE_RUNNER=false`) vì endpoint này thực thi mã gửi từ trình duyệt và có thể chiếm quyền máy chủ. Không bật công khai nếu chưa có xác thực, container sandbox, giới hạn CPU/RAM/thời gian và cô lập mạng.
+- Render filesystem mặc định có thể mất dữ liệu khi deploy/restart; cần persistent disk hoặc database nếu muốn lưu workspace lâu dài.
+- `index.html` nằm cùng cấp `main.py`.
