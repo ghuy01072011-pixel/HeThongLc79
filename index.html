@@ -10,29 +10,15 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
     <style>
-        * {
-            box-sizing: border-box;
-            -webkit-tap-highlight-color: transparent;
-            -webkit-touch-callout: none;
-        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
         html, body {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            min-height: 100dvh;
-            background-color: #f8fafc;
-            color: #0f172a;
+            margin: 0; padding: 0; width: 100%; min-height: 100dvh;
+            background-color: #f8fafc; color: #0f172a;
             font-family: 'Inter', sans-serif;
-            touch-action: pan-x pan-y;
-            overscroll-behavior: none;
-            overflow-x: hidden;
+            touch-action: pan-x pan-y; overscroll-behavior: none; overflow-x: hidden;
         }
-        input {
-            font-size: 16px !important;
-        }
-        .mono {
-            font-family: 'JetBrains Mono', monospace;
-        }
+        input { font-size: 16px !important; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
         .clean-bg {
             background:
                 radial-gradient(circle at 12% 10%, rgba(15, 23, 42, 0.04), transparent 38%),
@@ -44,655 +30,655 @@
             border: 1px solid #e2e8f0;
             box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
         }
-        .stat-tile {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-        }
-        .primary-btn {
-            background: #0f172a;
-            color: #ffffff;
-            transition: background-color 0.15s ease, transform 0.12s ease;
-        }
-        .primary-btn:hover {
-            background: #1e293b;
-        }
-        .primary-btn:active {
-            transform: scale(0.985);
-        }
-        .nav-btn.active {
-            color: #0f172a;
-            font-weight: 700;
-        }
-        .nav-btn.active .nav-icon-wrap {
-            background: #0f172a;
-            color: #ffffff;
-        }
+        .stat-tile { background: #f8fafc; border: 1px solid #e2e8f0; }
+        .primary-btn { background: #0f172a; color: #fff; transition: background-color .15s ease, transform .12s ease; }
+        .primary-btn:hover { background: #1e293b; }
+        .primary-btn:active { transform: scale(.985); }
+        .nav-btn.active { color: #0f172a; font-weight: 700; }
+        .nav-btn.active .nav-icon-wrap { background: #0f172a; color: #fff; }
+
+        /* Seekbar VIP Point */
         .vip-seekbar-fill {
-            background: linear-gradient(90deg, #0f172a 0%, #0284c7 100%);
-            transition: width 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+            background: linear-gradient(90deg, #0f172a 0%, #0284c7 60%, #38bdf8 100%);
+            transition: width .7s cubic-bezier(.22,1,.36,1);
+            box-shadow: 0 0 12px rgba(2,132,199,.35);
+            position: relative;
         }
+        .vip-seekbar-fill::after {
+            content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 6px;
+            background: rgba(255,255,255,.7); border-radius: 999px;
+            box-shadow: 0 0 8px rgba(255,255,255,.9);
+        }
+        .vip-seekbar-track {
+            background: linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 100%);
+            border: 1px solid #cbd5e1;
+            position: relative; overflow: hidden;
+        }
+        .vip-seekbar-track::before {
+            content: ''; position: absolute; inset: 0;
+            background-image: repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), rgba(15,23,42,.08) calc(25% - 1px), rgba(15,23,42,.08) 25%);
+            pointer-events: none;
+        }
+
+        /* Token box */
+        .token-value {
+            background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+            padding: 10px 12px; font-size: 11px; color: #334155;
+            word-break: break-all; max-height: 68px; overflow-y: auto;
+            line-height: 1.5;
+        }
+        .token-value::-webkit-scrollbar { width: 4px; height: 4px; }
+        .token-value::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+
+        .copy-btn {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 4px 8px; border-radius: 8px;
+            background: #0f172a; color: #fff; font-size: 10px; font-weight: 600;
+            cursor: pointer; transition: background .15s;
+        }
+        .copy-btn:hover { background: #1e293b; }
+        .copy-btn:active { transform: scale(.95); }
+        .copy-btn.copied { background: #10b981; }
+
         .swal2-popup {
             font-family: 'Inter', sans-serif !important;
             border-radius: 20px !important;
             border: 1px solid #e2e8f0 !important;
-            box-shadow: 0 20px 45px -15px rgba(15, 23, 42, 0.16) !important;
+            box-shadow: 0 20px 45px -15px rgba(15, 23, 42, .16) !important;
+            padding: 18px !important;
         }
     </style>
 </head>
 <body class="clean-bg min-h-dvh flex flex-col select-none">
 
-    <!-- HEADER -->
-    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200">
-        <div class="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between">
-            <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center font-extrabold text-xs tracking-tight">
-                    HDX
-                </div>
-                <div>
-                    <div class="text-sm font-extrabold text-slate-900 leading-none">HuyDaiXuVN</div>
-                    <div class="text-[11px] text-slate-500 mt-0.5 leading-none">LC79 System &amp; API</div>
-                </div>
-            </div>
-
-            <div class="flex items-center gap-2">
-                <span id="headerStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Chưa đăng nhập
-                </span>
-                <button id="headerLogoutBtn" title="Đăng xuất"
-                    class="hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h5a2 2 0 012 2v1" />
-                    </svg>
-                </button>
+<!-- HEADER -->
+<header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200">
+    <div class="max-w-3xl mx-auto px-3 h-13 flex items-center justify-between" style="height:52px">
+        <div class="flex items-center gap-2">
+            <div class="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center font-extrabold text-[10px] tracking-tight">HDX</div>
+            <div class="leading-tight">
+                <div class="text-[13px] font-extrabold text-slate-900">HuyDaiXuVN</div>
+                <div class="text-[10px] text-slate-500">LC79 Portal</div>
             </div>
         </div>
-    </header>
+        <div class="flex items-center gap-1.5">
+            <span id="headerStatusBadge" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-600">
+                <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Chưa đăng nhập
+            </span>
+            <button id="headerLogoutBtn" title="Đăng xuất"
+                class="hidden p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h5a2 2 0 012 2v1" />
+                </svg>
+            </button>
+        </div>
+    </div>
+</header>
 
-    <!-- NỘI DUNG CHÍNH -->
-    <main class="flex-1 w-full max-w-3xl mx-auto px-4 pt-5 pb-24">
+<main class="flex-1 w-full max-w-3xl mx-auto px-3 pt-4 pb-20">
 
-        <!-- TAB 1: TRANG CHỦ -->
-        <section id="tab-home" class="tab-panel space-y-4">
-            <div id="loginCard" class="max-w-[400px] mx-auto clean-card rounded-3xl p-6 sm:p-7">
-                <div class="mb-6">
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> LC79 ACCOUNT GATEWAY
-                    </span>
-                    <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 mt-3">Đăng nhập hệ thống</h1>
-                    <p class="text-xs text-slate-500 mt-1">Lấy số dư, VIP Point, Access Token và cấp Token riêng</p>
-                </div>
+    <!-- TAB 1: HOME -->
+    <section id="tab-home" class="tab-panel space-y-3">
 
-                <form id="loginForm" class="space-y-4" autocomplete="off">
-                    <div>
-                        <label for="username" class="block text-xs font-semibold text-slate-700 mb-1.5">Tài khoản</label>
-                        <input id="username" type="text" placeholder="Nhập tài khoản"
-                            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition">
-                    </div>
-
-                    <div>
-                        <label for="password" class="block text-xs font-semibold text-slate-700 mb-1.5">Mật khẩu</label>
-                        <input id="password" type="password" placeholder="Nhập mật khẩu hoặc mã MD5"
-                            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition">
-                    </div>
-
-                    <button id="submitBtn" type="submit"
-                        class="w-full py-3 rounded-xl primary-btn font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer mt-2">
-                        <span id="btnText">Đăng nhập</span>
-                        <svg id="btnSpinner" class="hidden w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                        </svg>
-                    </button>
-                </form>
+        <!-- LOGIN CARD -->
+        <div id="loginCard" class="max-w-[380px] mx-auto clean-card rounded-2xl p-5">
+            <div class="mb-4">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> LC79 GATEWAY
+                </span>
+                <h1 class="text-xl font-extrabold tracking-tight text-slate-900 mt-2">Đăng nhập hệ thống</h1>
+                <p class="text-[11px] text-slate-500 mt-0.5">Lấy số dư, VIP Point, token &amp; link API tự động</p>
             </div>
 
-            <div id="accountCard" class="hidden max-w-[440px] mx-auto clean-card rounded-3xl p-6 space-y-4">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+            <form id="loginForm" class="space-y-3" autocomplete="off">
+                <div>
+                    <label for="username" class="block text-[11px] font-semibold text-slate-700 mb-1">Tài khoản</label>
+                    <input id="username" type="text" placeholder="Nhập tài khoản"
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition">
+                </div>
+                <div>
+                    <label for="password" class="block text-[11px] font-semibold text-slate-700 mb-1">Mật khẩu</label>
+                    <input id="password" type="password" placeholder="Mật khẩu hoặc mã MD5"
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition">
+                </div>
+                <button id="submitBtn" type="submit"
+                    class="w-full py-2.5 rounded-lg primary-btn font-semibold text-[13px] flex items-center justify-center gap-2 cursor-pointer mt-1">
+                    <span id="btnText">Đăng nhập</span>
+                    <svg id="btnSpinner" class="hidden w-3.5 h-3.5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                </button>
+            </form>
+        </div>
+
+        <!-- ACCOUNT CARD -->
+        <div id="accountCard" class="hidden max-w-[420px] mx-auto space-y-3">
+
+            <!-- Profile -->
+            <div class="clean-card rounded-2xl p-4">
+                <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-[11px] font-medium text-slate-500">Tài khoản</p>
-                        <h2 id="accNickname" class="text-lg font-bold text-slate-900 mt-0.5">---</h2>
+                        <p class="text-[10px] font-medium text-slate-500">Tài khoản</p>
+                        <h2 id="accNickname" class="text-base font-bold text-slate-900 leading-tight">---</h2>
                     </div>
-                    <span id="vipBadgeLevel" class="px-3 py-1 rounded-full bg-slate-900 text-white text-xs font-bold">
+                    <span id="vipBadgeLevel" class="px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-bold">
                         VIP 0
                     </span>
                 </div>
-
-                <div class="stat-tile rounded-2xl p-4">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-medium text-slate-500">Số dư hiện tại (VIN)</span>
-                        <span class="text-[11px] font-semibold text-emerald-600">Đang hoạt động</span>
-                    </div>
-                    <div id="vinBalance" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mono mt-1">0</div>
-                    <div class="text-xs text-slate-500 mt-1">Xu: <span id="xuBalance" class="text-slate-700 font-medium mono">0</span></div>
-                </div>
-
-                <div class="grid grid-cols-2 gap-3">
-                    <div class="stat-tile rounded-2xl p-3.5">
-                        <p class="text-[11px] text-slate-500">Vippoint hiện tại</p>
-                        <p id="vipCurrentLevel" class="text-lg font-bold text-slate-900 mt-1">VIP 0</p>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Đổi thưởng: <span id="pointExchangeable" class="text-slate-700 mono">0</span></p>
-                    </div>
-
-                    <div class="stat-tile rounded-2xl p-3.5">
-                        <p class="text-[11px] text-slate-500">Số điểm VIP Point</p>
-                        <p id="vipTotalPoint" class="text-lg font-bold text-sky-700 mono mt-1">0</p>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Mốc tiếp: <span id="vipNextTarget" class="text-slate-700 mono">0</span></p>
-                    </div>
-                </div>
-
-                <!-- Seekbar VIP Point chạy theo % thực tế -->
-                <div class="stat-tile rounded-2xl p-4 space-y-2.5">
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="text-slate-600">Điểm cần để lên <strong id="nextVipLabel" class="text-slate-900">VIP 1</strong></span>
-                        <span id="pointsNeeded" class="font-bold text-slate-900 mono">0</span>
-                    </div>
-                    <div class="relative w-full h-3 rounded-full bg-slate-200 overflow-hidden border border-slate-300/70">
-                        <div id="vipProgressBar" class="vip-seekbar-fill h-full rounded-full" style="width: 0%"></div>
-                    </div>
-                    <div class="flex items-center justify-between text-[11px] text-slate-500 mono">
-                        <span id="progressPercentText" class="font-semibold text-slate-800">0%</span>
-                        <span id="sessionVipFallback">Session VIP: 0</span>
-                    </div>
-                </div>
-
-                <!-- Token riêng của tài khoản -->
-                <div class="stat-tile rounded-2xl p-4 space-y-1.5">
-                    <span class="text-xs font-semibold text-slate-700 block">Token Tài Khoản (HDX)</span>
-                    <div id="hdxTokenBox" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 mono break-all select-text">
-                        ---
-                    </div>
-                </div>
-
-                <!-- Access Token -->
-                <div class="stat-tile rounded-2xl p-4 space-y-1.5">
-                    <span class="text-xs font-semibold text-slate-700 block">Access Token</span>
-                    <div id="accessTokenBox" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 mono break-all select-text">
-                        ---
-                    </div>
-                </div>
             </div>
-        </section>
 
-        <!-- TAB 2: NẠP / RÚT -->
-        <section id="tab-wallet" class="tab-panel hidden space-y-4">
-            <div class="clean-card rounded-3xl p-6 space-y-4">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <div>
-                        <h2 class="text-lg font-bold text-slate-900">Nạp / Rút</h2>
-                        <p class="text-xs text-slate-500">Quản lý giao dịch và số dư tài khoản LC79</p>
-                    </div>
-                    <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold mono" id="walletBalancePill">0 VIN</span>
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div class="stat-tile rounded-2xl p-4 space-y-2">
-                        <div class="text-xs font-bold text-slate-900">Yêu cầu Nạp</div>
-                        <p class="text-xs text-slate-500">Tạo lệnh nạp nhanh theo tài khoản đang kết nối.</p>
-                        <button onclick="openWalletModal('Nạp')"
-                            class="w-full py-2.5 rounded-xl primary-btn text-xs font-semibold cursor-pointer">
-                            Tạo lệnh nạp
-                        </button>
-                    </div>
-
-                    <div class="stat-tile rounded-2xl p-4 space-y-2">
-                        <div class="text-xs font-bold text-slate-900">Yêu cầu Rút</div>
-                        <p class="text-xs text-slate-500">Kiểm tra số dư khả dụng trước khi rút.</p>
-                        <button onclick="openWalletModal('Rút')"
-                            class="w-full py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold cursor-pointer">
-                            Tạo lệnh rút
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- TAB 3: KHUYẾN MÃI GAME -->
-        <section id="tab-promo" class="tab-panel hidden space-y-4">
-            <div class="clean-card rounded-3xl p-6 space-y-4">
-                <div class="border-b border-slate-100 pb-3">
-                    <h2 class="text-lg font-bold text-slate-900">Khuyến Mãi Game</h2>
-                    <p class="text-xs text-slate-500">Ưu đãi hội viên và thưởng thăng cấp VIP LC79</p>
-                </div>
-
-                <div class="space-y-3">
-                    <div class="stat-tile rounded-2xl p-4 flex items-center justify-between gap-3">
-                        <div>
-                            <div class="text-sm font-bold text-slate-900">Thưởng thăng hạng VIP Point</div>
-                            <p class="text-xs text-slate-500 mt-0.5">Tích lũy điểm VIP Point để mở khóa các mốc thưởng theo cấp.</p>
-                        </div>
-                        <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold shrink-0">VIP</span>
-                    </div>
-
-                    <div class="stat-tile rounded-2xl p-4 flex items-center justify-between gap-3">
-                        <div>
-                            <div class="text-sm font-bold text-slate-900">Quy đổi điểm thưởng VIP</div>
-                            <p class="text-xs text-slate-500 mt-0.5">Quy đổi điểm khả dụng trực tiếp theo tỷ lệ từng cấp VIP.</p>
-                        </div>
-                        <span class="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-semibold shrink-0">Ưu đãi</span>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- TAB 4: DỊCH VỤ -->
-        <section id="tab-services" class="tab-panel hidden space-y-4">
-            <div class="clean-card rounded-3xl p-6 space-y-4">
-                <div class="border-b border-slate-100 pb-3">
-                    <h2 class="text-lg font-bold text-slate-900">Dịch Vụ</h2>
-                    <p class="text-xs text-slate-500">Tiện ích kiểm tra phiên, token và hỗ trợ kỹ thuật HuyDaiXuVN</p>
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div class="stat-tile rounded-2xl p-4 space-y-2">
-                        <div class="text-sm font-bold text-slate-900">Kiểm tra JWT &amp; VIP Point</div>
-                        <p class="text-xs text-slate-500">Đồng bộ trực tiếp điểm VIP mới nhất từ máy chủ bằng token tài khoản.</p>
-                        <button id="refreshVipBtn"
-                            class="w-full py-2.5 rounded-xl primary-btn text-xs font-semibold cursor-pointer">
-                            Đồng bộ ngay
-                        </button>
-                    </div>
-
-                    <div class="stat-tile rounded-2xl p-4 space-y-2">
-                        <div class="text-sm font-bold text-slate-900">Hỗ trợ hệ thống</div>
-                        <p class="text-xs text-slate-500">Liên hệ quản trị viên khi cần cấp quyền hoặc tích hợp API riêng.</p>
-                        <button onclick="openSupportAlert()"
-                            class="w-full py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold cursor-pointer">
-                            Thông tin liên hệ
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- TAB 5: TÀI LIỆU API -->
-        <section id="tab-docs" class="tab-panel hidden space-y-4">
-            <div class="clean-card rounded-3xl p-6 space-y-5">
-                <div class="border-b border-slate-100 pb-3">
-                    <span class="inline-block px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 mb-1.5">
-                        HUYDAIXUVN API V1
+            <!-- Balance -->
+            <div class="clean-card rounded-2xl p-4">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-[11px] font-medium text-slate-500">Số dư VIN</span>
+                    <span class="text-[10px] font-semibold text-emerald-600 flex items-center gap-1">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
                     </span>
-                    <h2 class="text-xl font-extrabold text-slate-900">Tài Liệu API LC79</h2>
-                    <p class="text-xs text-slate-500 mt-0.5">
-                        Base URL tự nhận theo domain hiện tại: <code id="baseOriginCode" class="mono text-slate-800 font-semibold">https://...</code>
-                    </p>
                 </div>
+                <div id="vinBalance" class="text-2xl font-extrabold text-slate-900 mono leading-none">0</div>
+                <div class="text-[11px] text-slate-500 mt-1">Xu: <span id="xuBalance" class="text-slate-700 font-medium mono">0</span></div>
+            </div>
 
-                <!-- 1. Login API theo token riêng -->
-                <div class="stat-tile rounded-2xl p-4 space-y-2.5">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-900">1. Login API (Dùng Token Riêng)</span>
-                        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold mono">GET</span>
-                    </div>
-                    <p class="text-xs text-slate-600">Không cần mã hóa MD5/Base64 ở client; trả về đầy đủ thông tin tài khoản, số dư, VIP Point và token.</p>
-                    <div id="docUrlLogin" class="p-3 rounded-xl bg-white border border-slate-200 mono text-[11px] text-slate-800 break-all">
-                        /api/huydaixuvn/lc79/login?token=hdx-{token_acc}
-                    </div>
-                    <button onclick="testApiEndpoint('/api/huydaixuvn/lc79/login')"
-                        class="px-3 py-1.5 rounded-lg primary-btn text-xs font-semibold cursor-pointer">
-                        Chạy thử Endpoint
-                    </button>
+            <!-- VIP stat tiles -->
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="stat-tile rounded-xl p-3">
+                    <p class="text-[10px] text-slate-500">VIP hiện tại</p>
+                    <p id="vipCurrentLevel" class="text-base font-bold text-slate-900 mt-0.5">VIP 0</p>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Đổi: <span id="pointExchangeable" class="text-slate-700 mono">0</span></p>
                 </div>
-
-                <!-- 2. Lấy JWT Token & Access Token -->
-                <div class="stat-tile rounded-2xl p-4 space-y-2.5">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-900">2. Lấy JWT Token &amp; Access Token</span>
-                        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold mono">GET</span>
-                    </div>
-                    <p class="text-xs text-slate-600">Lấy trực tiếp <code class="mono">jwt_token</code> và <code class="mono">access_token</code> theo token tài khoản.</p>
-                    <div id="docUrlJwt" class="p-3 rounded-xl bg-white border border-slate-200 mono text-[11px] text-slate-800 break-all">
-                        /api/huydaixuvn/lc79/jwt?token=hdx-{token_acc}
-                    </div>
-                    <button onclick="testApiEndpoint('/api/huydaixuvn/lc79/jwt')"
-                        class="px-3 py-1.5 rounded-lg primary-btn text-xs font-semibold cursor-pointer">
-                        Lấy JWT &amp; Access Token
-                    </button>
-                </div>
-
-                <!-- 3. Lấy VIP Point JSON 1 dòng -->
-                <div class="stat-tile rounded-2xl p-4 space-y-2.5">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-900">3. VIP Point JSON (Đã dịch &amp; 1 dòng)</span>
-                        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold mono">GET</span>
-                    </div>
-                    <div id="docUrlVip" class="p-3 rounded-xl bg-white border border-slate-200 mono text-[11px] text-slate-800 break-all">
-                        /api/huydaixuvn/lc79/vippoint?token=hdx-{token_acc}
-                    </div>
-                    <div class="text-[11px] font-semibold text-slate-600">Ví dụ JSON trả về trên 1 dòng:</div>
-                    <div class="p-3 rounded-xl bg-slate-900 text-slate-100 mono text-[11px] overflow-x-auto whitespace-nowrap">
-                        {"trang_thai":true,"tai_khoan":"HuyDaiXuLc79Net","so_du_vin":0,"so_du_xu":0,"vip_hien_tai":6,"vip_tiep_theo":7,"diem_vippoint":1579.25463,"diem_doi_thuong":0.25463,"diem_can_len_vip":3420.74537,"moc_vip_tiep_theo":5000,"tien_do_phan_tram":14.48,"access_token":"d4741d7828bb1c7548cc3a6890f36a0c","jwt_token":"eyJhbGci..."}
-                    </div>
+                <div class="stat-tile rounded-xl p-3">
+                    <p class="text-[10px] text-slate-500">Điểm VIP Point</p>
+                    <p id="vipTotalPoint" class="text-base font-bold text-sky-700 mono mt-0.5">0</p>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Mốc: <span id="vipNextTarget" class="text-slate-700 mono">0</span></p>
                 </div>
             </div>
-        </section>
 
-    </main>
+            <!-- SEEK BAR VIP -->
+            <div class="clean-card rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-semibold text-slate-700">Tiến độ lên <span id="nextVipLabel" class="text-slate-900">VIP 1</span></span>
+                    <span id="progressPercentText" class="text-[11px] font-bold text-sky-700 mono">0%</span>
+                </div>
+                <div class="vip-seekbar-track w-full h-3 rounded-full">
+                    <div id="vipProgressBar" class="vip-seekbar-fill h-full rounded-full" style="width:0%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-500">
+                    <span class="mono">VIP <span id="seekCurrentVip">0</span></span>
+                    <span class="text-slate-700 font-semibold">Cần <span id="pointsNeeded" class="mono">0</span> điểm</span>
+                    <span class="mono">VIP <span id="seekNextVip">1</span></span>
+                </div>
+                <div class="text-[10px] text-slate-400 text-center">Session VIP: <span id="sessionVipFallback" class="mono">0</span></div>
+            </div>
 
-    <!-- BOTTOM NAVIGATION (5 NÚT) -->
-    <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200">
-        <div class="max-w-3xl mx-auto grid grid-cols-5 h-16 px-1">
-            <button data-tab="home" class="nav-btn active flex flex-col items-center justify-center gap-1 text-[11px] text-slate-500 cursor-pointer">
-                <span class="nav-icon-wrap w-7 h-6 rounded-lg flex items-center justify-center transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-9 9 9M4 10v10a1 1 0 001 1h5m10-11v10a1 1 0 01-1 1h-5m-6 0v-6a1 1 0 011-1h2a1 1 0 011 1v6" />
-                    </svg>
-                </span>
-                <span>Trang Chủ</span>
-            </button>
+            <!-- TOKENS -->
+            <div class="clean-card rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold text-slate-900">Tokens</span>
+                    <button data-copy-all class="copy-btn">
+                        <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                        Copy tất cả
+                    </button>
+                </div>
 
-            <button data-tab="wallet" class="nav-btn flex flex-col items-center justify-center gap-1 text-[11px] text-slate-500 cursor-pointer">
-                <span class="nav-icon-wrap w-7 h-6 rounded-lg flex items-center justify-center transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                    </svg>
-                </span>
-                <span>Nạp / Rút</span>
-            </button>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] font-semibold text-slate-600">HDX Token</span>
+                        <button class="copy-btn" data-copy="hdxTokenBox">
+                            <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                            Copy
+                        </button>
+                    </div>
+                    <div id="hdxTokenBox" class="token-value mono">---</div>
+                </div>
 
-            <button data-tab="promo" class="nav-btn flex flex-col items-center justify-center gap-1 text-[11px] text-slate-500 cursor-pointer">
-                <span class="nav-icon-wrap w-7 h-6 rounded-lg flex items-center justify-center transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
-                    </svg>
-                </span>
-                <span>Khuyến Mãi Game</span>
-            </button>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] font-semibold text-slate-600">Access Token</span>
+                        <button class="copy-btn" data-copy="accessTokenBox">
+                            <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                            Copy
+                        </button>
+                    </div>
+                    <div id="accessTokenBox" class="token-value mono">---</div>
+                </div>
 
-            <button data-tab="services" class="nav-btn flex flex-col items-center justify-center gap-1 text-[11px] text-slate-500 cursor-pointer">
-                <span class="nav-icon-wrap w-7 h-6 rounded-lg flex items-center justify-center transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                </span>
-                <span>Dịch Vụ</span>
-            </button>
-
-            <button data-tab="docs" class="nav-btn flex flex-col items-center justify-center gap-1 text-[11px] text-slate-500 cursor-pointer">
-                <span class="nav-icon-wrap w-7 h-6 rounded-lg flex items-center justify-center transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                    </svg>
-                </span>
-                <span>Tài Liệu API</span>
-            </button>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] font-semibold text-slate-600">JWT Token</span>
+                        <button class="copy-btn" data-copy="jwtTokenBox">
+                            <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                            Copy
+                        </button>
+                    </div>
+                    <div id="jwtTokenBox" class="token-value mono">---</div>
+                </div>
+            </div>
         </div>
-    </nav>
+    </section>
 
-    <script>
-        // Chống phóng to trên thiết bị cảm ứng & trình duyệt
-        document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
-        document.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });
-        document.addEventListener('gestureend', function (e) { e.preventDefault(); }, { passive: false });
+    <!-- TAB 2: WALLET -->
+    <section id="tab-wallet" class="tab-panel hidden space-y-3">
+        <div class="clean-card rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Nạp / Rút</h2>
+                    <p class="text-[11px] text-slate-500">Quản lý giao dịch LC79</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold mono" id="walletBalancePill">0 VIN</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="stat-tile rounded-xl p-3 space-y-2">
+                    <div class="text-[12px] font-bold text-slate-900">Nạp</div>
+                    <p class="text-[10px] text-slate-500">Tạo lệnh nạp nhanh.</p>
+                    <button onclick="openWalletModal('Nạp')" class="w-full py-2 rounded-lg primary-btn text-[11px] font-semibold cursor-pointer">Tạo lệnh</button>
+                </div>
+                <div class="stat-tile rounded-xl p-3 space-y-2">
+                    <div class="text-[12px] font-bold text-slate-900">Rút</div>
+                    <p class="text-[10px] text-slate-500">Kiểm tra số dư.</p>
+                    <button onclick="openWalletModal('Rút')" class="w-full py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-[11px] font-semibold cursor-pointer">Tạo lệnh</button>
+                </div>
+            </div>
+        </div>
+    </section>
 
-        document.addEventListener('touchstart', function (e) {
-            if (e.touches.length > 1) e.preventDefault();
-        }, { passive: false });
+    <!-- TAB 3: PROMO -->
+    <section id="tab-promo" class="tab-panel hidden space-y-3">
+        <div class="clean-card rounded-2xl p-5 space-y-3">
+            <div class="border-b border-slate-100 pb-3">
+                <h2 class="text-base font-bold text-slate-900">Khuyến Mãi Game</h2>
+                <p class="text-[11px] text-slate-500">Ưu đãi &amp; thưởng VIP LC79</p>
+            </div>
+            <div class="stat-tile rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                    <div class="text-[12px] font-bold text-slate-900">Thưởng thăng hạng VIP</div>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Tích VIP Point mở khóa mốc thưởng.</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-semibold shrink-0">VIP</span>
+            </div>
+            <div class="stat-tile rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                    <div class="text-[12px] font-bold text-slate-900">Quy đổi điểm VIP</div>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Quy đổi theo tỷ lệ từng cấp.</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-800 text-[10px] font-semibold shrink-0">Ưu đãi</span>
+            </div>
+        </div>
+    </section>
 
-        document.addEventListener('touchmove', function (e) {
-            if (e.touches.length > 1) e.preventDefault();
-        }, { passive: false });
+    <!-- TAB 4: SERVICES -->
+    <section id="tab-services" class="tab-panel hidden space-y-3">
+        <div class="clean-card rounded-2xl p-5 space-y-3">
+            <div class="border-b border-slate-100 pb-3">
+                <h2 class="text-base font-bold text-slate-900">Dịch Vụ</h2>
+                <p class="text-[11px] text-slate-500">Kiểm tra phiên &amp; hỗ trợ kỹ thuật</p>
+            </div>
+            <div class="grid grid-cols-1 gap-2.5">
+                <div class="stat-tile rounded-xl p-3 space-y-2">
+                    <div class="text-[12px] font-bold text-slate-900">Đồng bộ JWT &amp; VIP Point</div>
+                    <p class="text-[10px] text-slate-500">Lấy điểm VIP mới nhất từ server.</p>
+                    <button id="refreshVipBtn" class="w-full py-2 rounded-lg primary-btn text-[11px] font-semibold cursor-pointer">Đồng bộ ngay</button>
+                </div>
+                <div class="stat-tile rounded-xl p-3 space-y-2">
+                    <div class="text-[12px] font-bold text-slate-900">Hỗ trợ hệ thống</div>
+                    <p class="text-[10px] text-slate-500">Liên hệ admin khi cần hỗ trợ.</p>
+                    <button onclick="openSupportAlert()" class="w-full py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-[11px] font-semibold cursor-pointer">Liên hệ</button>
+                </div>
+            </div>
+        </div>
+    </section>
 
-        let lastTouchEnd = 0;
-        document.addEventListener('touchend', function (e) {
-            const now = Date.now();
-            if (now - lastTouchEnd <= 300) {
-                e.preventDefault();
-            }
-            lastTouchEnd = now;
-        }, { passive: false });
+    <!-- TAB 5: DOCS -->
+    <section id="tab-docs" class="tab-panel hidden space-y-3">
+        <div class="clean-card rounded-2xl p-5 space-y-4">
+            <div class="border-b border-slate-100 pb-3">
+                <span class="inline-block px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 mb-1">HUYDAIXUVN API V1</span>
+                <h2 class="text-lg font-extrabold text-slate-900">Tài Liệu API LC79</h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">Base URL tự động: <code id="baseOriginCode" class="mono text-slate-800 font-semibold">https://...</code></p>
+            </div>
 
-        document.addEventListener('wheel', function (e) {
-            if (e.ctrlKey) e.preventDefault();
-        }, { passive: false });
+            <!-- Login endpoint -->
+            <div class="stat-tile rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-bold text-slate-900">1. Login API</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold mono">GET</span>
+                </div>
+                <p class="text-[10px] text-slate-600">Trả về đầy đủ tài khoản, số dư, VIP Point &amp; tokens.</p>
+                <div class="relative">
+                    <div id="docUrlLogin" class="token-value mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/login?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlLogin">Copy</button>
+                </div>
+                <button onclick="testApiEndpoint('/api/huydaixuvn/lc79/login')" class="px-3 py-1.5 rounded-lg primary-btn text-[11px] font-semibold cursor-pointer">Chạy thử</button>
+            </div>
 
-        document.addEventListener('keydown', function (e) {
-            if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].includes(e.key)) {
-                e.preventDefault();
-            }
+            <!-- JWT endpoint -->
+            <div class="stat-tile rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-bold text-slate-900">2. JWT &amp; Access Token</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlJwt" class="token-value mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/jwt?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlJwt">Copy</button>
+                </div>
+                <button onclick="testApiEndpoint('/api/huydaixuvn/lc79/jwt')" class="px-3 py-1.5 rounded-lg primary-btn text-[11px] font-semibold cursor-pointer">Chạy thử</button>
+            </div>
+
+            <!-- VIP Point endpoint -->
+            <div class="stat-tile rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-bold text-slate-900">3. VIP Point JSON</span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold mono">GET</span>
+                </div>
+                <div class="relative">
+                    <div id="docUrlVip" class="token-value mono text-[10px] pr-16">https://.../api/huydaixuvn/lc79/vippoint?token=hdx-{token}</div>
+                    <button class="copy-btn absolute top-2 right-2" data-copy="docUrlVip">Copy</button>
+                </div>
+                <div class="text-[10px] font-semibold text-slate-600">Ví dụ 1 dòng:</div>
+                <div class="p-2.5 rounded-lg bg-slate-900 text-slate-100 mono text-[10px] overflow-x-auto whitespace-nowrap">
+                    {"trang_thai":true,"tai_khoan":"HuyDaiXuLc79Net","so_du_vin":0,"so_du_xu":0,"vip_hien_tai":6,"vip_tiep_theo":7,"diem_vippoint":1579.25463,"diem_doi_thuong":0.25463,"diem_can_len_vip":3420.74537,"moc_vip_tiep_theo":5000,"tien_do_phan_tram":14.48,"access_token":"d4741d...","jwt_token":"eyJhbGci..."}
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<!-- BOTTOM NAV -->
+<nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200">
+    <div class="max-w-3xl mx-auto grid grid-cols-5 h-14 px-1">
+        <button data-tab="home" class="nav-btn active flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-500 cursor-pointer">
+            <span class="nav-icon-wrap w-7 h-5 rounded-md flex items-center justify-center transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-9 9 9M4 10v10a1 1 0 001 1h5m10-11v10a1 1 0 01-1 1h-5m-6 0v-6a1 1 0 011-1h2a1 1 0 011 1v6"/></svg>
+            </span>
+            <span>Trang Chủ</span>
+        </button>
+        <button data-tab="wallet" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-500 cursor-pointer">
+            <span class="nav-icon-wrap w-7 h-5 rounded-md flex items-center justify-center transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
+            </span>
+            <span>Nạp/Rút</span>
+        </button>
+        <button data-tab="promo" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-500 cursor-pointer">
+            <span class="nav-icon-wrap w-7 h-5 rounded-md flex items-center justify-center transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
+            </span>
+            <span>Khuyến Mãi</span>
+        </button>
+        <button data-tab="services" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-500 cursor-pointer">
+            <span class="nav-icon-wrap w-7 h-5 rounded-md flex items-center justify-center transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </span>
+            <span>Dịch Vụ</span>
+        </button>
+        <button data-tab="docs" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-500 cursor-pointer">
+            <span class="nav-icon-wrap w-7 h-5 rounded-md flex items-center justify-center transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+            </span>
+            <span>API</span>
+        </button>
+    </div>
+</nav>
+
+<script>
+    // Chống phóng to
+    ['gesturestart','gesturechange','gestureend'].forEach(ev => {
+        document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+    });
+    document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    let lastTouchEnd = 0;
+    document.addEventListener('touchend', e => {
+        const now = Date.now();
+        if (now - lastTouchEnd <= 300) e.preventDefault();
+        lastTouchEnd = now;
+    }, { passive: false });
+    document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+    document.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && ['+','-','=','0'].includes(e.key)) e.preventDefault();
+    });
+
+    const Toast = Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 1800, timerProgressBar: true });
+
+    let currentSessionData = null;
+
+    function getAutoOrigin() {
+        return window.location.origin && window.location.origin !== 'null'
+            ? window.location.origin
+            : 'http://127.0.0.1:5000';
+    }
+
+    function refreshApiDocsUrls(hdxToken = 'hdx-{token_acc}') {
+        const origin = getAutoOrigin();
+        document.getElementById('baseOriginCode').textContent = origin;
+        document.getElementById('docUrlLogin').textContent = `${origin}/api/huydaixuvn/lc79/login?token=${hdxToken}`;
+        document.getElementById('docUrlJwt').textContent = `${origin}/api/huydaixuvn/lc79/jwt?token=${hdxToken}`;
+        document.getElementById('docUrlVip').textContent = `${origin}/api/huydaixuvn/lc79/vippoint?token=${hdxToken}`;
+    }
+    refreshApiDocsUrls();
+
+    // Tab switching
+    const navButtons = document.querySelectorAll('.nav-btn');
+    const tabPanels = document.querySelectorAll('.tab-panel');
+    navButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const target = btn.dataset.tab;
+            navButtons.forEach(b => b.classList.toggle('active', b === btn));
+            tabPanels.forEach(panel => panel.classList.toggle('hidden', panel.id !== `tab-${target}`));
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         });
+    });
 
-        const Toast = Swal.mixin({
-            toast: true,
-            position: 'top-end',
-            showConfirmButton: false,
-            timer: 2000,
-            timerProgressBar: true
-        });
-
-        let currentSessionData = null;
-
-        function getAutoOrigin() {
-            return window.location.origin && window.location.origin !== 'null'
-                ? window.location.origin
-                : 'http://127.0.0.1:5000';
+    // Copy functionality
+    async function copyToClipboard(text, btnEl) {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed'; ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            if (btnEl) {
+                const orig = btnEl.innerHTML;
+                btnEl.classList.add('copied');
+                btnEl.innerHTML = '✓ Đã copy';
+                setTimeout(() => { btnEl.classList.remove('copied'); btnEl.innerHTML = orig; }, 1400);
+            }
+            Toast.fire({ icon: 'success', title: 'Đã sao chép vào clipboard' });
+            return true;
+        } catch (err) {
+            Toast.fire({ icon: 'error', title: 'Không thể sao chép' });
+            return false;
         }
+    }
 
-        function refreshApiDocsUrls(hdxToken = 'hdx-{token_acc}') {
-            const origin = getAutoOrigin();
-            document.getElementById('baseOriginCode').textContent = origin;
-            document.getElementById('docUrlLogin').textContent = `${origin}/api/huydaixuvn/lc79/login?token=${hdxToken}`;
-            document.getElementById('docUrlJwt').textContent = `${origin}/api/huydaixuvn/lc79/jwt?token=${hdxToken}`;
-            document.getElementById('docUrlVip').textContent = `${origin}/api/huydaixuvn/lc79/vippoint?token=${hdxToken}`;
+    // Delegated copy buttons
+    document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.copy-btn');
+        if (!btn) return;
+        if (btn.hasAttribute('data-copy-all')) {
+            const hdx = document.getElementById('hdxTokenBox').textContent.trim();
+            const acc = document.getElementById('accessTokenBox').textContent.trim();
+            const jwt = document.getElementById('jwtTokenBox').textContent.trim();
+            if (!hdx || hdx === '---') { Toast.fire({ icon: 'warning', title: 'Chưa có token' }); return; }
+            const combined = `HDX_TOKEN=${hdx}\nACCESS_TOKEN=${acc}\nJWT_TOKEN=${jwt}`;
+            await copyToClipboard(combined, btn);
+            return;
         }
+        const targetId = btn.dataset.copy;
+        if (!targetId) return;
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        const text = el.textContent.trim();
+        if (!text || text === '---' || text.startsWith('https://...')) {
+            Toast.fire({ icon: 'warning', title: 'Chưa có dữ liệu để copy' });
+            return;
+        }
+        await copyToClipboard(text, btn);
+    });
 
+    function formatNumber(num, decimals = 0) {
+        const n = Number(num || 0);
+        return n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    }
+
+    function setLoading(isLoading) {
+        const submitBtn = document.getElementById('submitBtn');
+        const btnText = document.getElementById('btnText');
+        const btnSpinner = document.getElementById('btnSpinner');
+        submitBtn.disabled = isLoading;
+        btnText.textContent = isLoading ? 'Đang xử lý...' : 'Đăng nhập';
+        btnSpinner.classList.toggle('hidden', !isLoading);
+        submitBtn.classList.toggle('opacity-75', isLoading);
+    }
+
+    function alertError(title, text) {
+        Swal.fire({ icon: 'error', title, text, confirmButtonColor: '#0f172a', confirmButtonText: 'Đóng' });
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const un = document.getElementById('username').value.trim();
+        const pw = document.getElementById('password').value.trim();
+        if (!un || !pw) {
+            Swal.fire({ icon: 'warning', title: 'Thiếu thông tin', text: 'Vui lòng nhập đầy đủ tài khoản và mật khẩu.', confirmButtonColor: '#0f172a', confirmButtonText: 'Đã hiểu' });
+            return;
+        }
+        setLoading(true);
+        try {
+            const res = await fetch(`${getAutoOrigin()}/api/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ un, pw })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                alertError('Đăng nhập thất bại', data.message || 'Thông tin không hợp lệ.');
+                return;
+            }
+            currentSessionData = data;
+            renderAccountState(data);
+            Toast.fire({ icon: 'success', title: `Đã kết nối ${data.account?.nickname || un}` });
+        } catch (err) {
+            alertError('Lỗi kết nối', 'Không thể kết nối tới máy chủ main.py.');
+        } finally {
+            setLoading(false);
+        }
+    });
+
+    function renderAccountState(data) {
+        const { account, vip, tokens, hdxToken } = data;
+        const pct = Math.min(100, Math.max(0, Number(vip.progressPercent || 0)));
+
+        document.getElementById('accNickname').textContent = account.nickname || '---';
+        document.getElementById('vipBadgeLevel').textContent = `VIP ${vip.level}`;
+        document.getElementById('vinBalance').textContent = formatNumber(account.vinTotal, 0);
+        document.getElementById('xuBalance').textContent = formatNumber(account.xuTotal, 0);
+        document.getElementById('walletBalancePill').textContent = `${formatNumber(account.vinTotal, 0)} VIN`;
+
+        document.getElementById('vipCurrentLevel').textContent = `VIP ${vip.level}`;
+        document.getElementById('pointExchangeable').textContent = formatNumber(vip.pointExchangeable, 4);
+        document.getElementById('vipTotalPoint').textContent = formatNumber(vip.point, 5);
+        document.getElementById('vipNextTarget').textContent = formatNumber(vip.nextTarget, 0);
+
+        document.getElementById('nextVipLabel').textContent = `VIP ${vip.nextLevel}`;
+        document.getElementById('pointsNeeded').textContent = formatNumber(vip.pointsNeeded, 5);
+        document.getElementById('vipProgressBar').style.width = `${pct}%`;
+        document.getElementById('progressPercentText').textContent = `${pct}%`;
+        document.getElementById('seekCurrentVip').textContent = vip.level;
+        document.getElementById('seekNextVip').textContent = vip.nextLevel;
+        document.getElementById('sessionVipFallback').textContent = formatNumber(account.sessionVippoint, 0);
+
+        document.getElementById('hdxTokenBox').textContent = hdxToken || '---';
+        document.getElementById('accessTokenBox').textContent = tokens.accessToken || '---';
+        document.getElementById('jwtTokenBox').textContent = tokens.jwtToken || '---';
+
+        refreshApiDocsUrls(hdxToken || 'hdx-{token_acc}');
+
+        document.getElementById('headerStatusBadge').innerHTML =
+            `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${account.nickname}`;
+        document.getElementById('headerLogoutBtn').classList.remove('hidden');
+
+        document.getElementById('loginCard').classList.add('hidden');
+        document.getElementById('accountCard').classList.remove('hidden');
+    }
+
+    document.getElementById('headerLogoutBtn').addEventListener('click', () => {
+        currentSessionData = null;
+        document.getElementById('password').value = '';
+        document.getElementById('vipProgressBar').style.width = '0%';
+        document.getElementById('progressPercentText').textContent = '0%';
+        document.getElementById('accountCard').classList.add('hidden');
+        document.getElementById('loginCard').classList.remove('hidden');
+        document.getElementById('headerLogoutBtn').classList.add('hidden');
+        document.getElementById('headerStatusBadge').innerHTML =
+            `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Chưa đăng nhập`;
         refreshApiDocsUrls();
+    });
 
-        const navButtons = document.querySelectorAll('.nav-btn');
-        const tabPanels = document.querySelectorAll('.tab-panel');
-        navButtons.forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const target = btn.dataset.tab;
-                navButtons.forEach((b) => b.classList.toggle('active', b === btn));
-                tabPanels.forEach((panel) => {
-                    panel.classList.toggle('hidden', panel.id !== `tab-${target}`);
-                });
-            });
+    function openWalletModal(type) {
+        if (!currentSessionData) {
+            Swal.fire({ icon: 'info', title: 'Chưa đăng nhập', text: 'Vui lòng đăng nhập ở tab Trang Chủ trước.', confirmButtonColor: '#0f172a', confirmButtonText: 'Đóng' });
+            return;
+        }
+        Swal.fire({ icon: 'info', title: `${type} — ${currentSessionData.account.nickname}`, text: `Số dư hiện tại: ${formatNumber(currentSessionData.account.vinTotal, 0)} VIN.`, confirmButtonColor: '#0f172a', confirmButtonText: 'Xác nhận' });
+    }
+
+    document.getElementById('refreshVipBtn').addEventListener('click', async () => {
+        const token = currentSessionData?.hdxToken;
+        if (!token) { alertError('Chưa có Token', 'Hãy đăng nhập để nhận token hdx-... trước.'); return; }
+        try {
+            const res = await fetch(`${getAutoOrigin()}/api/huydaixuvn/lc79/vippoint?token=${encodeURIComponent(token)}`);
+            const parsed = await res.json();
+            if (!res.ok || !parsed.trang_thai) { alertError('Đồng bộ thất bại', parsed.loi || 'Token không hợp lệ.'); return; }
+            currentSessionData.vip.level = parsed.vip_hien_tai;
+            currentSessionData.vip.nextLevel = parsed.vip_tiep_theo;
+            currentSessionData.vip.point = parsed.diem_vippoint;
+            currentSessionData.vip.pointExchangeable = parsed.diem_doi_thuong;
+            currentSessionData.vip.pointsNeeded = parsed.diem_can_len_vip;
+            currentSessionData.vip.nextTarget = parsed.moc_vip_tiep_theo;
+            currentSessionData.vip.progressPercent = parsed.tien_do_phan_tram;
+            renderAccountState(currentSessionData);
+            Toast.fire({ icon: 'success', title: 'Đã đồng bộ VIP Point mới nhất' });
+        } catch (err) {
+            alertError('Lỗi đồng bộ', 'Không thể gọi API vippoint.');
+        }
+    });
+
+    function openSupportAlert() {
+        Swal.fire({
+            icon: 'info',
+            title: 'Hỗ trợ HuyDaiXuVN',
+            html: `<div class="text-xs text-slate-600 space-y-1"><div>Admin: <b>@HuyDaiXuVN</b></div><div>Hotline: <b>0933817010</b></div></div>`,
+            confirmButtonColor: '#0f172a',
+            confirmButtonText: 'Đóng'
         });
+    }
 
-        function formatNumber(num, decimals = 0) {
-            const n = Number(num || 0);
-            return n.toLocaleString('en-US', {
-                minimumFractionDigits: decimals,
-                maximumFractionDigits: decimals
-            });
+    async function testApiEndpoint(basePath) {
+        const token = currentSessionData?.hdxToken;
+        if (!token) {
+            Swal.fire({ icon: 'warning', title: 'Chưa có Token', text: 'Hãy đăng nhập ở tab Trang Chủ trước.', confirmButtonColor: '#0f172a', confirmButtonText: 'Đã hiểu' });
+            return;
         }
-
-        function setLoading(isLoading) {
-            const submitBtn = document.getElementById('submitBtn');
-            const btnText = document.getElementById('btnText');
-            const btnSpinner = document.getElementById('btnSpinner');
-            submitBtn.disabled = isLoading;
-            btnText.textContent = isLoading ? 'Đang xử lý...' : 'Đăng nhập';
-            btnSpinner.classList.toggle('hidden', !isLoading);
-            submitBtn.classList.toggle('opacity-75', isLoading);
-        }
-
-        function alertError(title, text) {
+        const url = `${getAutoOrigin()}${basePath}?token=${encodeURIComponent(token)}`;
+        try {
+            const res = await fetch(url);
+            const oneLineText = await res.text();
             Swal.fire({
-                icon: 'error',
-                title: title,
-                text: text,
+                title: basePath,
+                html: `<div class="text-left text-[10px] mono bg-slate-900 text-slate-100 p-2.5 rounded-lg overflow-x-auto whitespace-nowrap">${oneLineText}</div>`,
                 confirmButtonColor: '#0f172a',
                 confirmButtonText: 'Đóng'
             });
+        } catch (err) {
+            alertError('Lỗi gọi API', err.message);
         }
-
-        document.getElementById('loginForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const un = document.getElementById('username').value.trim();
-            const pw = document.getElementById('password').value.trim();
-
-            if (!un || !pw) {
-                Swal.fire({
-                    icon: 'warning',
-                    title: 'Thiếu thông tin',
-                    text: 'Vui lòng nhập đầy đủ tài khoản và mật khẩu.',
-                    confirmButtonColor: '#0f172a',
-                    confirmButtonText: 'Đã hiểu'
-                });
-                return;
-            }
-
-            setLoading(true);
-            try {
-                const res = await fetch(`${getAutoOrigin()}/api/login`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ un, pw })
-                });
-
-                const data = await res.json();
-                if (!res.ok || !data.success) {
-                    alertError('Đăng nhập thất bại', data.message || 'Thông tin đăng nhập không hợp lệ.');
-                    setLoading(false);
-                    return;
-                }
-
-                currentSessionData = data;
-                renderAccountState(data);
-                Toast.fire({
-                    icon: 'success',
-                    title: `Đã kết nối ${data.account?.nickname || un}`
-                });
-            } catch (err) {
-                alertError('Lỗi kết nối', 'Không thể kết nối tới máy chủ main.py.');
-            } finally {
-                setLoading(false);
-            }
-        });
-
-        function renderAccountState(data) {
-            const { account, vip, tokens, hdxToken } = data;
-            const pct = Math.min(100, Math.max(0, Number(vip.progressPercent || 0)));
-
-            document.getElementById('accNickname').textContent = account.nickname || '---';
-            document.getElementById('vipBadgeLevel').textContent = `VIP ${vip.level}`;
-            document.getElementById('vinBalance').textContent = formatNumber(account.vinTotal, 0);
-            document.getElementById('xuBalance').textContent = formatNumber(account.xuTotal, 0);
-            document.getElementById('walletBalancePill').textContent = `${formatNumber(account.vinTotal, 0)} VIN`;
-
-            document.getElementById('vipCurrentLevel').textContent = `VIP ${vip.level}`;
-            document.getElementById('pointExchangeable').textContent = formatNumber(vip.pointExchangeable, 4);
-            document.getElementById('vipTotalPoint').textContent = formatNumber(vip.point, 5);
-            document.getElementById('vipNextTarget').textContent = formatNumber(vip.nextTarget, 0);
-
-            document.getElementById('nextVipLabel').textContent = `VIP ${vip.nextLevel}`;
-            document.getElementById('pointsNeeded').textContent = `${formatNumber(vip.pointsNeeded, 5)} điểm`;
-            document.getElementById('vipProgressBar').style.width = `${pct}%`;
-            document.getElementById('progressPercentText').textContent = `${pct}%`;
-            document.getElementById('sessionVipFallback').textContent = `Session VIP: ${formatNumber(account.sessionVippoint, 0)}`;
-
-            document.getElementById('hdxTokenBox').textContent = hdxToken || '---';
-            document.getElementById('accessTokenBox').textContent = tokens.accessToken || '---';
-
-            refreshApiDocsUrls(hdxToken || 'hdx-{token_acc}');
-
-            document.getElementById('headerStatusBadge').innerHTML =
-                `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${account.nickname}`;
-            document.getElementById('headerLogoutBtn').classList.remove('hidden');
-
-            document.getElementById('loginCard').classList.add('hidden');
-            document.getElementById('accountCard').classList.remove('hidden');
-        }
-
-        document.getElementById('headerLogoutBtn').addEventListener('click', () => {
-            currentSessionData = null;
-            document.getElementById('password').value = '';
-            document.getElementById('vipProgressBar').style.width = '0%';
-            document.getElementById('progressPercentText').textContent = '0%';
-            document.getElementById('accountCard').classList.add('hidden');
-            document.getElementById('loginCard').classList.remove('hidden');
-            document.getElementById('headerLogoutBtn').classList.add('hidden');
-            document.getElementById('headerStatusBadge').innerHTML =
-                `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Chưa đăng nhập`;
-            refreshApiDocsUrls();
-        });
-
-        function openWalletModal(type) {
-            if (!currentSessionData) {
-                Swal.fire({
-                    icon: 'info',
-                    title: 'Chưa đăng nhập',
-                    text: 'Vui lòng đăng nhập tài khoản ở tab Trang Chủ trước.',
-                    confirmButtonColor: '#0f172a',
-                    confirmButtonText: 'Đóng'
-                });
-                return;
-            }
-            Swal.fire({
-                icon: 'info',
-                title: `${type} — ${currentSessionData.account.nickname}`,
-                text: `Số dư hiện tại: ${formatNumber(currentSessionData.account.vinTotal, 0)} VIN.`,
-                confirmButtonColor: '#0f172a',
-                confirmButtonText: 'Xác nhận'
-            });
-        }
-
-        document.getElementById('refreshVipBtn').addEventListener('click', async () => {
-            const token = currentSessionData?.hdxToken;
-            if (!token) {
-                alertError('Chưa có Token', 'Hãy đăng nhập để nhận token hdx-... trước.');
-                return;
-            }
-            try {
-                const res = await fetch(`${getAutoOrigin()}/api/huydaixuvn/lc79/vippoint?token=${encodeURIComponent(token)}`);
-                const rawText = await res.text();
-                const parsed = JSON.parse(rawText);
-                if (!res.ok || !parsed.trang_thai) {
-                    alertError('Đồng bộ thất bại', parsed.loi || 'Token không hợp lệ.');
-                    return;
-                }
-                currentSessionData.vip.level = parsed.vip_hien_tai;
-                currentSessionData.vip.nextLevel = parsed.vip_tiep_theo;
-                currentSessionData.vip.point = parsed.diem_vippoint;
-                currentSessionData.vip.pointExchangeable = parsed.diem_doi_thuong;
-                currentSessionData.vip.pointsNeeded = parsed.diem_can_len_vip;
-                currentSessionData.vip.nextTarget = parsed.moc_vip_tiep_theo;
-                currentSessionData.vip.progressPercent = parsed.tien_do_phan_tram;
-                renderAccountState(currentSessionData);
-                Toast.fire({ icon: 'success', title: 'Đã đồng bộ VIP Point mới nhất' });
-            } catch (err) {
-                alertError('Lỗi đồng bộ', 'Không thể gọi API vippoint.');
-            }
-        });
-
-        function openSupportAlert() {
-            Swal.fire({
-                icon: 'info',
-                title: 'Hỗ trợ HuyDaiXuVN',
-                html: `<div class="text-xs text-slate-600 space-y-1"><div>Admin: <b>@HuyDaiXuVN</b></div><div>Hotline: <b>0933817010</b></div></div>`,
-                confirmButtonColor: '#0f172a',
-                confirmButtonText: 'Đóng'
-            });
-        }
-
-        async function testApiEndpoint(basePath) {
-            const token = currentSessionData?.hdxToken;
-            if (!token) {
-                Swal.fire({
-                    icon: 'warning',
-                    title: 'Chưa có Token tài khoản',
-                    text: 'Hãy đăng nhập ở tab Trang Chủ để hệ thống cấp token hdx-... rồi test trực tiếp.',
-                    confirmButtonColor: '#0f172a',
-                    confirmButtonText: 'Đã hiểu'
-                });
-                return;
-            }
-            const url = `${getAutoOrigin()}${basePath}?token=${encodeURIComponent(token)}`;
-            try {
-                const res = await fetch(url);
-                const oneLineText = await res.text();
-                Swal.fire({
-                    title: basePath,
-                    html: `<div class="text-left text-[11px] mono bg-slate-900 text-slate-100 p-3 rounded-xl overflow-x-auto whitespace-nowrap">${oneLineText}</div>`,
-                    confirmButtonColor: '#0f172a',
-                    confirmButtonText: 'Đóng'
-                });
-            } catch (err) {
-                alertError('Lỗi gọi API', err.message);
-            }
-        }
-    </script>
+    }
+</script>
 </body>
 </html>
