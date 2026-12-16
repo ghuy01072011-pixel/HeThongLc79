@@ -23,12 +23,10 @@ COMMON_HEADERS = {
 app = Flask(__name__, static_folder='.')
 CORS(app)
 
-# Lưu phiên theo token riêng hdx-... trên bộ nhớ server
 SESSION_STORE = {}
 
 
 def generate_hdx_token() -> str:
-    # Ví dụ định dạng: hdx-9f8e7d6c5b4a3210fedcba9876543210a1b2c3d4
     return f"hdx-{secrets.token_hex(20)}"
 
 
@@ -148,21 +146,43 @@ def fetch_vippoint(access_token: str, jwt_token: str, fallback_level: int = 0, f
     resp.raise_for_status()
     vip_json = resp.json()
 
-    cur_level = int(vip_json.get('level', fallback_level or 0))
+    ranks_raw = vip_json.get('ranks') or fallback_ranks or DEFAULT_RANKS
+    ranks = [float(r) for r in ranks_raw]
+
     point = float(vip_json.get('point', 0))
     point_exchangeable = float(vip_json.get('pointExchangeable', 0))
-    ranks = vip_json.get('ranks') or fallback_ranks or DEFAULT_RANKS
 
-    next_level = cur_level + 1
-    if next_level < len(ranks):
-        current_floor = float(ranks[cur_level]) if cur_level < len(ranks) else 0.0
-        next_target = float(ranks[next_level])
+    raw_level = vip_json.get('level')
+    cur_level = int(raw_level) if raw_level is not None else int(fallback_level or 1)
+    if cur_level < 1:
+        cur_level = int(fallback_level or 1)
+    if cur_level < 1:
+        cur_level = 1
+
+    # Đồng bộ cấp VIP theo bảng ranks từ điểm tích lũy (1-based: VIP 1 -> VIP 9)
+    if point > 0 and ranks:
+        derived_level = 1
+        for i, r in enumerate(ranks):
+            if point >= r:
+                derived_level = i + 1
+            else:
+                break
+        cur_level = derived_level
+
+    cur_level = max(1, cur_level)
+    max_level = len(ranks)
+
+    if cur_level < max_level:
+        current_floor = ranks[cur_level - 1]
+        next_target = ranks[cur_level]
+        next_level = cur_level + 1
         points_needed = max(0.0, next_target - point)
         span = max(1.0, next_target - current_floor)
         progress_pct = min(100.0, max(0.0, ((point - current_floor) / span) * 100.0))
     else:
-        next_level = cur_level
-        next_target = float(ranks[-1]) if ranks else point
+        cur_level = max_level
+        next_level = max_level
+        next_target = ranks[-1] if ranks else point
         points_needed = 0.0
         progress_pct = 100.0
 
@@ -284,7 +304,6 @@ def hdx_lc79_login():
     if err:
         return err
 
-    # Làm mới dữ liệu vippoint nếu cần
     try:
         vip_data = fetch_vippoint(
             access_token=record['tokens']['accessToken'],
