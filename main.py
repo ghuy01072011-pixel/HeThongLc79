@@ -7,12 +7,16 @@ import requests
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
-API_VERSION = '1.3'
+API_VERSION = '1.4'
 
 LOGIN_URL = 'https://apifo88daigia.tele68.com/api'
 AUTH_LOGIN_URL = 'https://wlb.tele68.com/v1/lobby/auth/login?cp=R&cl=R&pf=ios&at='
 VIPPOINT_URL = 'https://wlb.tele68.com/v1/lobby/vippoint'
 GIFTCODE_URL = 'https://gameapi.tele68.com/v1/giftcode/redemption'
+LIST_BANK_URL = 'https://wlb.tele68.com/v1/lobby/payment-info/list-bank/cashout'
+WALLET_USED_URL = 'https://gameapi.tele68.com/v1/payment-app/wallet-used'
+CASHOUT_BANK_URL = 'https://gameapi.tele68.com/v1/payment-app/cash-out/bank'
+
 # Bảng mốc VIP chuẩn của game (1-based: VIP 1 -> VIP 9)
 DEFAULT_RANKS = [0, 10, 50, 100, 500, 1000, 5000, 15000, 50000]
 
@@ -165,7 +169,7 @@ def build_fallback_vip(level: int, ranks: list, point: float = 0.0) -> dict:
     }
 
 
-# ---------------- LOGIN / JWT / GIFTCODE ----------------
+# ---------------- LOGIN / JWT ----------------
 
 def perform_login(username: str, password: str) -> dict:
     pw_md5 = ensure_md5(password)
@@ -244,8 +248,10 @@ def fetch_jwt_token(nickname: str, access_token: str) -> dict:
     return {'success': True, 'jwtToken': jwt_token, 'raw': data}
 
 
+# ---------------- GIFTCODE / BANK / WALLET / WITHDRAW ----------------
+
 def redeem_giftcode(access_token: str, jwt_token: str, code: str) -> dict:
-    code = (code or '').strip()
+    code = (code or '').strip().upper()
     if not code:
         return {
             'success': False,
@@ -254,24 +260,15 @@ def redeem_giftcode(access_token: str, jwt_token: str, code: str) -> dict:
             'error': 'Bad Request',
         }
 
-    params = {
-        'cp': 'R',
-        'cl': 'R',
-        'pf': 'ios',
-        'at': access_token,
-    }
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
     headers = {
         **COMMON_HEADERS,
         'Host': 'gameapi.tele68.com',
         'Authorization': f'Bearer {jwt_token}',
         'Accept-Encoding': 'gzip, deflate, br',
     }
-    payload = {
-        'code': code,
-        'captcha': '',
-    }
+    payload = {'code': code, 'captcha': ''}
 
-    # Không raise_for_status vì 400 vẫn trả JSON thông báo lỗi từ game
     resp = requests.post(GIFTCODE_URL, params=params, json=payload, headers=headers, timeout=15)
 
     try:
@@ -296,7 +293,105 @@ def redeem_giftcode(access_token: str, jwt_token: str, code: str) -> dict:
     }
 
 
-# ---------------- PAYLOADS ----------------
+def fetch_list_banks(access_token: str, jwt_token: str) -> list:
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {
+        **COMMON_HEADERS,
+        'Host': 'wlb.tele68.com',
+        'Authorization': f'Bearer {jwt_token}',
+    }
+    resp = requests.get(LIST_BANK_URL, params=params, headers=headers, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in ('data', 'banks', 'list'):
+            if isinstance(data.get(key), list):
+                return data[key]
+    return []
+
+
+def fetch_linked_wallets(access_token: str, jwt_token: str) -> list:
+    params = {'type': 'bank', 'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {
+        **COMMON_HEADERS,
+        'Host': 'gameapi.tele68.com',
+        'Authorization': f'Bearer {jwt_token}',
+        'Accept-Encoding': 'gzip, deflate, br',
+    }
+    resp = requests.get(WALLET_USED_URL, params=params, headers=headers, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and isinstance(data.get('data'), list):
+        return data['data']
+    return []
+
+
+def perform_withdraw(access_token: str, jwt_token: str, bank_type: str, number: str,
+                     name: str, amount: int, otp: str = '') -> dict:
+    bank_type = (bank_type or '').strip().upper()
+    number = (number or '').strip()
+    name = (name or '').strip().upper()
+    otp = (otp or '').strip()
+
+    if not bank_type or not number or not name or not amount or int(amount) <= 0:
+        return {
+            'success': False,
+            'code': 400,
+            'message': 'Vui lòng nhập đầy đủ ngân hàng, số tài khoản, tên và số tiền rút hợp lệ.',
+            'current_money': None,
+        }
+
+    params = {'cp': 'R', 'cl': 'R', 'pf': 'ios', 'at': access_token}
+    headers = {
+        **COMMON_HEADERS,
+        'Host': 'gameapi.tele68.com',
+        'Authorization': f'Bearer {jwt_token}',
+        'Accept-Encoding': 'gzip, deflate, br',
+    }
+    payload = {
+        'type': bank_type,
+        'number': number,
+        'name': name,
+        'amount': int(amount),
+        'otp': otp,
+    }
+
+    resp = requests.post(CASHOUT_BANK_URL, params=params, json=payload, headers=headers, timeout=15)
+
+    try:
+        data = resp.json()
+    except Exception:
+        return {
+            'success': False,
+            'code': resp.status_code,
+            'message': resp.text or 'Phản hồi không hợp lệ từ máy chủ LC79.',
+            'current_money': None,
+        }
+
+    code = data.get('code')
+    message = data.get('message', '')
+    current_money = data.get('current_money')
+
+    is_ok = (
+        resp.status_code in (200, 201)
+        and (code is None or (isinstance(code, (int, float)) and code >= 0))
+        and not any(bad in (message or '').lower() for bad in ('chưa đủ điều kiện', 'không hợp lệ', 'thất bại', 'lỗi'))
+    )
+
+    return {
+        'success': bool(is_ok),
+        'code': code,
+        'message': message or ('Rút tiền thành công!' if is_ok else 'Rút tiền thất bại.'),
+        'current_money': current_money,
+        'raw': data,
+    }
+
+
+# ---------------- PAYLOADS / SESSION ----------------
 
 def build_compact_vip_payload(session_record: dict) -> dict:
     acc = session_record['account']
@@ -510,7 +605,7 @@ def hdx_lc79_giftcode():
         payload = {
             'trang_thai': bool(res.get('success')),
             'api_version': API_VERSION,
-            'ma_code': code,
+            'ma_code': code.upper(),
             'status_code': res.get('statusCode'),
             'thong_bao': res.get('message', ''),
             'loi': res.get('error', '') or ('' if res.get('success') else res.get('message', '')),
@@ -530,6 +625,120 @@ def hdx_lc79_giftcode():
             'trang_thai': False,
             'loi': f'Lỗi xử lý giftcode: {exc}',
         }), 500
+
+
+@app.route('/api/huydaixuvn/lc79/banks', methods=['GET'])
+def hdx_lc79_banks():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    try:
+        banks = fetch_list_banks(
+            access_token=record['tokens']['accessToken'],
+            jwt_token=record['tokens']['jwtToken'],
+        )
+        payload = {
+            'trang_thai': True,
+            'api_version': API_VERSION,
+            'so_luong': len(banks),
+            'ngan_hang': banks,
+        }
+        return app.response_class(
+            response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+            status=200,
+            mimetype='application/json; charset=utf-8',
+        )
+    except requests.RequestException as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi kết nối list-bank: {exc}'}), 502
+    except Exception as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi list-bank: {exc}'}), 500
+
+
+@app.route('/api/huydaixuvn/lc79/wallets', methods=['GET'])
+def hdx_lc79_wallets():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    try:
+        wallets = fetch_linked_wallets(
+            access_token=record['tokens']['accessToken'],
+            jwt_token=record['tokens']['jwtToken'],
+        )
+        payload = {
+            'trang_thai': True,
+            'api_version': API_VERSION,
+            'so_luong': len(wallets),
+            'vi_da_lien_ket': wallets,
+        }
+        return app.response_class(
+            response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+            status=200,
+            mimetype='application/json; charset=utf-8',
+        )
+    except requests.RequestException as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi kết nối wallet-used: {exc}'}), 502
+    except Exception as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi wallet-used: {exc}'}), 500
+
+
+@app.route('/api/huydaixuvn/lc79/withdraw', methods=['GET', 'POST'])
+def hdx_lc79_withdraw():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    if request.method == 'GET':
+        bank_type = (request.args.get('type') or request.args.get('bank') or '').strip()
+        number = (request.args.get('number') or '').strip()
+        name = (request.args.get('name') or '').strip()
+        amount_raw = request.args.get('amount') or '0'
+        otp = (request.args.get('otp') or '').strip()
+    else:
+        body = request.get_json(silent=True) or {}
+        bank_type = (body.get('type') or body.get('bank') or request.args.get('type') or '').strip()
+        number = (body.get('number') or request.args.get('number') or '').strip()
+        name = (body.get('name') or request.args.get('name') or '').strip()
+        amount_raw = body.get('amount') or request.args.get('amount') or '0'
+        otp = (body.get('otp') or request.args.get('otp') or '').strip()
+
+    try:
+        amount = int(float(str(amount_raw).replace(',', '').replace('.', '') or 0))
+    except (TypeError, ValueError):
+        amount = 0
+
+    if not bank_type or not number or not name or amount <= 0:
+        return jsonify({'trang_thai': False, 'loi': 'Thieu thong tin rut tien (type, number, name, amount)'}), 400
+
+    try:
+        res = perform_withdraw(
+            access_token=record['tokens']['accessToken'],
+            jwt_token=record['tokens']['jwtToken'],
+            bank_type=bank_type,
+            number=number,
+            name=name,
+            amount=amount,
+            otp=otp,
+        )
+        payload = {
+            'trang_thai': bool(res.get('success')),
+            'api_version': API_VERSION,
+            'code': res.get('code'),
+            'thong_bao': res.get('message', ''),
+            'current_money': res.get('current_money'),
+            'loi': '' if res.get('success') else res.get('message', ''),
+            'chi_tiet': res.get('raw', {}),
+        }
+        return app.response_class(
+            response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+            status=200,
+            mimetype='application/json; charset=utf-8',
+        )
+    except requests.RequestException as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi kết nối cash-out: {exc}'}), 502
+    except Exception as exc:
+        return jsonify({'trang_thai': False, 'loi': f'Lỗi xử lý rút tiền: {exc}'}), 500
 
 
 if __name__ == '__main__':
