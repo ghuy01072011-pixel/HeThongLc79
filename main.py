@@ -7,11 +7,12 @@ import requests
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
-API_VERSION = '1.2'
+API_VERSION = '1.3'
 
 LOGIN_URL = 'https://apifo88daigia.tele68.com/api'
 AUTH_LOGIN_URL = 'https://wlb.tele68.com/v1/lobby/auth/login?cp=R&cl=R&pf=ios&at='
 VIPPOINT_URL = 'https://wlb.tele68.com/v1/lobby/vippoint'
+GIFTCODE_URL = 'https://gameapi.tele68.com/v1/giftcode/redemption'
 # Bảng mốc VIP chuẩn của game (1-based: VIP 1 -> VIP 9)
 DEFAULT_RANKS = [0, 10, 50, 100, 500, 1000, 5000, 15000, 50000]
 
@@ -54,7 +55,6 @@ def decode_session_key(session_key: str) -> dict:
 # ---------------- VIP LOGIC (chuẩn 1-based) ----------------
 
 def normalize_ranks(raw_ranks, fallback_ranks=None) -> list:
-    """Chỉ chấp nhận mảng mốc VIP bắt đầu bằng 0 và tăng dần."""
     for cand in (raw_ranks, fallback_ranks, DEFAULT_RANKS):
         if not isinstance(cand, (list, tuple)) or len(cand) < 2:
             continue
@@ -68,7 +68,6 @@ def normalize_ranks(raw_ranks, fallback_ranks=None) -> list:
 
 
 def derive_level_from_point(point: float, ranks: list) -> int:
-    """VIP 1 = ranks[0], VIP 2 = ranks[1], ... (đúng quy tắc game)."""
     level = 1
     for i, r in enumerate(ranks):
         if point >= r:
@@ -83,8 +82,8 @@ def compute_vip_progress(point: float, cur_level: int, ranks: list):
     cur_level = max(1, min(int(cur_level), max_level))
 
     if cur_level < max_level:
-        current_floor = ranks[cur_level - 1]   # mốc của VIP hiện tại
-        next_target = ranks[cur_level]         # mốc của VIP kế tiếp
+        current_floor = ranks[cur_level - 1]
+        next_target = ranks[cur_level]
         next_level = cur_level + 1
         points_needed = max(0.0, next_target - point)
         span = max(1.0, next_target - current_floor)
@@ -118,7 +117,6 @@ def fetch_vippoint(access_token: str, jwt_token: str, fallback_level: int = 0, f
     raw_level = vip_json.get('level')
     cur_level = int(raw_level) if raw_level is not None else int(fallback_level or 1)
 
-    # Suy ra cấp VIP trực tiếp từ điểm tích luỹ (luôn khớp bảng mốc game)
     if point > 0:
         cur_level = derive_level_from_point(point, ranks)
 
@@ -167,7 +165,7 @@ def build_fallback_vip(level: int, ranks: list, point: float = 0.0) -> dict:
     }
 
 
-# ---------------- LOGIN / JWT ----------------
+# ---------------- LOGIN / JWT / GIFTCODE ----------------
 
 def perform_login(username: str, password: str) -> dict:
     pw_md5 = ensure_md5(password)
@@ -246,6 +244,58 @@ def fetch_jwt_token(nickname: str, access_token: str) -> dict:
     return {'success': True, 'jwtToken': jwt_token, 'raw': data}
 
 
+def redeem_giftcode(access_token: str, jwt_token: str, code: str) -> dict:
+    code = (code or '').strip()
+    if not code:
+        return {
+            'success': False,
+            'statusCode': 400,
+            'message': 'Vui lòng nhập mã code LC79.',
+            'error': 'Bad Request',
+        }
+
+    params = {
+        'cp': 'R',
+        'cl': 'R',
+        'pf': 'ios',
+        'at': access_token,
+    }
+    headers = {
+        **COMMON_HEADERS,
+        'Host': 'gameapi.tele68.com',
+        'Authorization': f'Bearer {jwt_token}',
+        'Accept-Encoding': 'gzip, deflate, br',
+    }
+    payload = {
+        'code': code,
+        'captcha': '',
+    }
+
+    # Không raise_for_status vì 400 vẫn trả JSON thông báo lỗi từ game
+    resp = requests.post(GIFTCODE_URL, params=params, json=payload, headers=headers, timeout=15)
+
+    try:
+        data = resp.json()
+    except Exception:
+        return {
+            'success': False,
+            'statusCode': resp.status_code,
+            'message': resp.text or 'Phản hồi không hợp lệ từ máy chủ LC79.',
+            'error': 'Invalid Response',
+        }
+
+    status_code = data.get('statusCode', resp.status_code)
+    is_ok = (resp.status_code == 200 and status_code in (None, 200) and not data.get('error'))
+
+    return {
+        'success': bool(is_ok),
+        'statusCode': status_code,
+        'message': data.get('message') or ('Nhập mã thành công!' if is_ok else 'Nhập mã thất bại.'),
+        'error': data.get('error', '' if is_ok else 'Bad Request'),
+        'data': data,
+    }
+
+
 # ---------------- PAYLOADS ----------------
 
 def build_compact_vip_payload(session_record: dict) -> dict:
@@ -284,7 +334,6 @@ def get_session_by_token():
 
 @app.after_request
 def add_no_cache(resp):
-    # Chống trình duyệt cache index.html (hay gặp khi test trên điện thoại)
     if request.path == '/' or request.path.endswith('.html'):
         resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         resp.headers['Pragma'] = 'no-cache'
@@ -435,6 +484,52 @@ def hdx_lc79_vippoint():
         status=200,
         mimetype='application/json; charset=utf-8',
     )
+
+
+@app.route('/api/huydaixuvn/lc79/giftcode', methods=['GET', 'POST'])
+def hdx_lc79_giftcode():
+    record, err = get_session_by_token()
+    if err:
+        return err
+
+    if request.method == 'GET':
+        code = (request.args.get('code') or '').strip()
+    else:
+        body = request.get_json(silent=True) or {}
+        code = (body.get('code') or request.args.get('code') or '').strip()
+
+    if not code:
+        return jsonify({'trang_thai': False, 'loi': 'Thieu tham so code'}), 400
+
+    try:
+        res = redeem_giftcode(
+            access_token=record['tokens']['accessToken'],
+            jwt_token=record['tokens']['jwtToken'],
+            code=code,
+        )
+        payload = {
+            'trang_thai': bool(res.get('success')),
+            'api_version': API_VERSION,
+            'ma_code': code,
+            'status_code': res.get('statusCode'),
+            'thong_bao': res.get('message', ''),
+            'loi': res.get('error', '') or ('' if res.get('success') else res.get('message', '')),
+        }
+        return app.response_class(
+            response=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+            status=200,
+            mimetype='application/json; charset=utf-8',
+        )
+    except requests.RequestException as exc:
+        return jsonify({
+            'trang_thai': False,
+            'loi': f'Lỗi kết nối tới gameapi.tele68.com: {exc}',
+        }), 502
+    except Exception as exc:
+        return jsonify({
+            'trang_thai': False,
+            'loi': f'Lỗi xử lý giftcode: {exc}',
+        }), 500
 
 
 if __name__ == '__main__':
